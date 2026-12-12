@@ -104,6 +104,7 @@ Supporting:
 - `implementing_brief.py` — classifies the implementing round and assembles `maestro brief` (rounds in `maestro/_implementing_rounds/`).
 - `outcomes.py` — read-only per-repo/month ticket outcome fold (`maestro scorecard tickets`).
 - `friction.py` — read-only fold of session-log tool-failure signatures (`maestro scorecard friction`).
+- `reward.py` — read-only reward score per ticket and session (`maestro scorecard reward`); weights in `reward.WEIGHTS`.
 - `testlang.py` — per-language test-name extraction and selector formatting.
 - `skills_install.py` — `maestro install-commands` (payload in `maestro/_skill_commands/`).
 - `fleet.py` — launchd LaunchAgent management + pause switch.
