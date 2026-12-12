@@ -11,6 +11,10 @@ SPEC_OBSERVED = "SpecObserved"          # {spec_hash}  reconciler folded the cur
 PHASE_CHANGED = "PhaseChanged"          # {phase, reason, forced_by?}  forced_by: actor who used --force past the AC gate
 FINALIZED = "Finalized"                 # {}  tombstone -> swept to archive
 
+# T-304: the commit a ticket's branch was created from, appended by `ops.worktree_ensure` when it
+# creates the branch (never when it adopts one). Folds to nothing (see snapshot._UNFOLDED).
+WORKTREE_BASE_RECORDED = "WorktreeBaseRecorded"  # {base_sha, base_ref, branch}  idempotent per branch+base_sha
+
 # Human-in-the-loop
 QUESTION_ASKED = "QuestionAsked"        # {qid, text, recommend_kind?}
                                          # recommend_kind (T-140): "proceed"|"other",

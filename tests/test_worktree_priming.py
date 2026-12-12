@@ -241,7 +241,7 @@ def test_ensure_prime_nonzero_fails_loudly_no_marker(home, tmp_path, capsys):
     assert not (Path(marker) / "maestro-primed").exists()
 
     # No phase transition -- worktree_ensure never touches the event log at all.
-    assert event_log.read(home, "G-6") == []
+    assert [e["type"] for e in event_log.read(home, "G-6")] == ["WorktreeBaseRecorded"]
 
 
 def test_ensure_prime_timeout_fails_loudly(home, tmp_path):
@@ -303,7 +303,7 @@ def test_cli_worktree_ensure_honors_configured_prime_timeout(home, tmp_path, cap
     assert "default" in err  # repo name
     assert "1" in err        # the configured prime_timeout
 
-    assert event_log.read(home, "PT-3") == []
+    assert [e["type"] for e in event_log.read(home, "PT-3")] == ["WorktreeBaseRecorded"]
 
 
 def test_worktree_add_uses_per_repo_worktree_timeout_override(home, tmp_path, monkeypatch):
@@ -666,7 +666,7 @@ def test_ensure_never_discards_uncommitted_work_on_a_completed_worktree(home, tm
     assert (wt / "file0.txt").read_text(encoding="utf-8") == "edited content\n"
     for i in range(56, 60):
         assert (wt / f"file{i}.txt").exists()
-    assert event_log.read(home, "H-2") == []
+    assert [e["type"] for e in event_log.read(home, "H-2")] == ["WorktreeBaseRecorded"]
 
 
 def test_ensure_still_tears_down_and_rebuilds_when_creation_never_witnessed(home, tmp_path):
@@ -800,7 +800,7 @@ def test_ensure_refuses_witness_less_worktree_that_trips_mass_deletion_heuristic
     assert (wt / "scratch-notes.md").read_text(encoding="utf-8") == "work in progress\n"
     for i in range(55, 60):
         assert (wt / f"file{i}.txt").exists()
-    assert event_log.read(home, "H-2d") == []
+    assert [e["type"] for e in event_log.read(home, "H-2d")] == ["WorktreeBaseRecorded"]
 
 
 def test_ensure_timeout_on_worktree_add_raises_loudly_and_leaves_no_partial_dir(

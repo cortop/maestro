@@ -693,7 +693,7 @@ def _is_empty_branch(repo: str, branch: str, base: str, *, timeout: int) -> bool
 
 
 def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch: str, base: str,
-                              *, timeout: int, fetch_timeout: int) -> None:
+                              *, timeout: int, fetch_timeout: int, actor: str) -> None:
     """Create *wt* on a fresh branch off ``origin/<base>``, or adopt *branch*
     if it already exists -- the same create-then-fallback the old ready.md
     prose did. Raises loudly (never a silent no-op) if both attempts fail.
@@ -767,7 +767,10 @@ def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch
         _run_recovery_git(["git", "-C", repo, "branch", "-D", branch],
                           timeout=timeout, what=f"`git branch -D {branch}`")
         created = _add([str(wt), "-b", branch, f"origin/{base}"], "create", prune_branch=True)
-    if created.returncode != 0:
+    if created.returncode == 0:
+        # Before the witness: a crash in between leaves the base already on record.
+        _record_worktree_base(cfg, key, wt, branch, base, timeout=timeout, actor=actor)
+    else:
         if not _has_prior_implementing_history(cfg, key):
             raise store.MaestroError(
                 f"{key}: refusing to adopt existing branch {branch!r} in {repo} -- {key}'s event "
@@ -785,6 +788,20 @@ def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch
     witness = _git_dir(wt) / _WORKTREE_COMPLETE_MARKER
     witness.parent.mkdir(parents=True, exist_ok=True)
     witness.write_text(store.iso_now() + "\n", encoding="utf-8")
+
+
+def _record_worktree_base(cfg: Config, key: str, wt: Path, branch: str, base: str,
+                          *, timeout: int, actor: str) -> None:
+    """Append the commit the just-created *branch* starts from (T-304), read off *wt*'s HEAD."""
+    head = _run_recovery_git(["git", "-C", str(wt), "rev-parse", "HEAD"],
+                             timeout=timeout, what=f"`git rev-parse HEAD` on {wt}")
+    if head.returncode != 0:
+        raise store.MaestroError(
+            f"`git rev-parse HEAD` on {wt} failed (rc={head.returncode}): {head.stderr.strip()}")
+    base_sha = head.stdout.strip()
+    _append(cfg, key, E.WORKTREE_BASE_RECORDED,
+            {"base_sha": base_sha, "base_ref": f"origin/{base}", "branch": branch},
+            actor=actor, sid=step_id(key, "worktree", 0, f"base:{branch}:{base_sha}"))
 
 
 def _prime_worktree_extras(repo: str, wt: Path, *, timeout: int = _GIT_TIMEOUT) -> None:
@@ -944,7 +961,8 @@ def worktree_witness_status(wt: Path, *, timeout: int = _GIT_TIMEOUT, index_prob
     return {"witnessed": False, "backfillable": backfillable, "witness_path": witness}
 
 
-def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None) -> dict:
+def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None,
+                    actor: str = "reconciler") -> dict:
     """Idempotently create-or-adopt *key*'s reconciler worktree, absorb GA-7's
     CLAUDE.local.md/.claude/settings.local.json/node_modules priming, and run
     the resolved repo binding's `prime` command exactly once inside it.
@@ -1006,8 +1024,12 @@ def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None) 
     never a silent success -- if worktree add/adopt fails or times out
     (`worktree_timeout`), or if `prime` exits non-zero or exceeds
     *prime_timeout*; the CLI wrapper surfaces that as a non-zero exit with the
-    repo name and rc in stderr, and appends no event, so no phase transition
-    follows a failed ensure.
+    repo name and rc in stderr, and appends nothing beyond the base record below,
+    so no phase transition follows a failed ensure.
+
+    T-304: creating *branch* appends `events.WORKTREE_BASE_RECORDED` right after
+    the `worktree add`, so it stands even if priming then fails. Adopting an
+    existing branch or worktree appends nothing.
 
     AD-6 ``mode = "local"`` bindings have no worktree at all: a successful,
     side-effect-free no-op.
@@ -1046,7 +1068,7 @@ def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None) 
                                       timeout=worktree_timeout)
         _worktree_create_or_adopt(cfg, key, repo, wt, branch, binding.base_branch,
                                   timeout=worktree_timeout,
-                                  fetch_timeout=binding.worktree_fetch_timeout)
+                                  fetch_timeout=binding.worktree_fetch_timeout, actor=actor)
         created = True
     else:
         health = worktree_health(wt, timeout=worktree_timeout)
