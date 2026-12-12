@@ -4873,6 +4873,18 @@ def _runner_admits(sweep: _Sweep, key: str, runner: str, runner_model: str | Non
     return True
 
 
+def spawn_tools(cfg: Config, phase: str, kind: str | None, binding,
+                command: str) -> tuple[list[str], list[str]]:
+    """``(disallowed_tools, allowed_tools)`` for a reconciler spawned into *phase*."""
+    # RB-16: the explicit phase-verb deny is the enforcement half of the
+    # narrowed grant -- an allowedTools omission alone is not enough.
+    disallowed_tools = MERGE_DENYLIST + phase_denylist(phase, kind) + phase_verb_denylist(phase, kind)
+    allowed_tools = (phase_verb_grant(phase, kind) + skill_grant(command)
+                     + qa_skill_grant(phase, binding)
+                     + resolved_allowed_tools(cfg, binding))
+    return disallowed_tools, allowed_tools
+
+
 def _spawn_due(sweep: _Sweep, sessions: SessionManager, to_spawn: list, active: set[str],
                bindings_by_key: dict, interlock_reason: str | None, ledger: dict,
                rotation_cursor: dict, *, runner_probe, runner_verdict) -> list[str]:
@@ -4908,12 +4920,7 @@ def _spawn_due(sweep: _Sweep, sessions: SessionManager, to_spawn: list, active: 
         kind = snap_mod.load(cfg.home, key).kind
         command = resolve_reconcile_command(cfg, phase, kind)
         model, effort = _resolve_model_effort(cfg, key)
-        # RB-16: the explicit phase-verb deny is the enforcement half of the
-        # narrowed grant -- an allowedTools omission alone is not enough.
-        disallowed_tools = MERGE_DENYLIST + phase_denylist(phase, kind) + phase_verb_denylist(phase, kind)
-        allowed_tools = (phase_verb_grant(phase, kind) + skill_grant(command)
-                         + qa_skill_grant(phase, binding)
-                         + resolved_allowed_tools(cfg, binding))
+        disallowed_tools, allowed_tools = spawn_tools(cfg, phase, kind, binding, command)
         # RF-1: command and key go separately; each backend composes its own
         # invocation from them.
         sessions.spawn(key, command, _worker_cwd(cfg, key), model=model, effort=effort,

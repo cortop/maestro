@@ -21,6 +21,7 @@ from . import context as context_mod
 from . import credentials
 from . import decision_labels
 from . import dispatcher as disp
+from . import episode
 from . import event_log
 from . import events
 from . import fleet
@@ -1315,8 +1316,18 @@ def cmd_rl_tasks_build(args) -> int:
 
 
 def cmd_replay(args) -> int:
-    """Build a fresh home holding one ticket as it stood at an event seq."""
-    _print(replay.build(_cfg(args), args.key, args.at_seq, args.out))
+    """Build a fresh home holding one ticket as it stood at an event seq; with `--run`,
+    run one reconciler step in it and print the episode record (a list when K > 1)."""
+    if not args.run:
+        if args.repeat is not None or args.timeout is not None:
+            print("error: --repeat and --timeout need --run", file=sys.stderr)
+            return 1
+        _print(replay.build(_cfg(args), args.key, args.at_seq, args.out))
+        return 0
+    records = episode.run(_cfg(args), args.key, args.at_seq, args.out,
+                          repeat=1 if args.repeat is None else args.repeat,
+                          timeout=episode.DEFAULT_TIMEOUT if args.timeout is None else args.timeout)
+    _print(records[0] if len(records) == 1 else records)
     return 0
 
 
@@ -1921,6 +1932,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("key")
     sp.add_argument("--at-seq", type=int, required=True, dest="at_seq", help="last event seq to include")
     sp.add_argument("--out", required=True, help="directory to build into: empty or absent, outside this home")
+    sp.add_argument("--run", action="store_true",
+                    help="run one reconciler step in the built home, gh stubbed, and print the episode record")
+    sp.add_argument("--repeat", type=int, default=None,
+                    help="with --run: K episodes one after another, in <out>/ep-1..K when K > 1")
+    sp.add_argument("--timeout", type=float, default=None,
+                    help="with --run: seconds per episode (default 1800)")
 
     sp = add("ratelimit", cmd_ratelimit, "show/clear the fleet-wide rate-limit pause")
     sp.add_argument("--clear", action="store_true", help="remove any active pause")

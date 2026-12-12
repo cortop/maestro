@@ -74,11 +74,9 @@ def _session_records_on_disk(home: Path, key: str) -> list[dict]:
     return sorted(found.values(), key=lambda s: s["epoch"])
 
 
-def score_sessions(key: str, events: list[dict], records: list[dict]) -> list[dict]:
-    """Score each of *records* over its window: its start up to the next start on *key*."""
-    times = [_epoch(ev) for ev in events]
+def score_window(key: str, before: list[dict], window: list[dict], rec: dict) -> dict:
+    """Score the session *rec* that appended *window* to a ticket whose log held *before*."""
     verdicts: dict[str, str] = {}
-    cursor = 0
 
     def consume(ev: dict) -> bool:
         """Track the latest spec verdict per AC; True when *ev* turns one to passing."""
@@ -90,43 +88,51 @@ def score_sessions(key: str, events: list[dict], records: list[dict]) -> list[di
         verdicts[ac] = verdict
         return newly
 
+    for ev in before:
+        consume(ev)
+    phase = snap_mod.fold(key, before).phase if before else None
+    advanced = asked = False
+    passes = failures = 0
+    for ev in window:
+        pl = ev.get("payload") or {}
+        if ev["type"] == E.PHASE_CHANGED and pl.get("phase") not in _NOT_ADVANCING:
+            advanced = True
+        elif ev["type"] == E.QUESTION_ASKED:
+            asked = True
+        elif ev["type"] == E.FAILED:
+            failures += 1
+        passes += consume(ev)
+    wall = None if rec.get("duration_ms") is None else rec["duration_ms"] / 1000
+    cost = rec.get("cost")
+    return {
+        "key": key, "session_id": rec["session_id"], "started": rec["ts"],
+        "phase_at_start": phase, "advanced": advanced, "new_qa_passes": passes,
+        "failures": failures, "question_asked": asked, "cost": cost,
+        "turns": rec.get("turns"), "wall_seconds": wall,
+        **_score({
+            "advanced": WEIGHTS["session_advanced"] * advanced,
+            "qa_passes": WEIGHTS["session_qa_pass"] * passes,
+            "failures": WEIGHTS["session_failed"] * failures,
+            "question": WEIGHTS["session_question"] * asked,
+            "latency": _log_scaled("session_wall", None if wall is None else wall / 60),
+            "usd": _log_scaled("usd", cost),
+        }),
+    }
+
+
+def score_sessions(key: str, events: list[dict], records: list[dict]) -> list[dict]:
+    """Score each of *records* over its window: its start up to the next start on *key*."""
+    times = [_epoch(ev) for ev in events]
+    cursor = 0
     out = []
     for i, rec in enumerate(records):
-        start = rec["epoch"]
         end = records[i + 1]["epoch"] if i + 1 < len(records) else math.inf
-        while cursor < len(events) and times[cursor] < start:
-            consume(events[cursor])
+        while cursor < len(events) and times[cursor] < rec["epoch"]:
             cursor += 1
-        phase = snap_mod.fold(key, events[:cursor]).phase if cursor else None
-        advanced = asked = False
-        passes = failures = 0
+        first = cursor
         while cursor < len(events) and times[cursor] < end:
-            ev = events[cursor]
-            pl = ev.get("payload") or {}
-            if ev["type"] == E.PHASE_CHANGED and pl.get("phase") not in _NOT_ADVANCING:
-                advanced = True
-            elif ev["type"] == E.QUESTION_ASKED:
-                asked = True
-            elif ev["type"] == E.FAILED:
-                failures += 1
-            passes += consume(ev)
             cursor += 1
-        wall = None if rec.get("duration_ms") is None else rec["duration_ms"] / 1000
-        cost = rec.get("cost")
-        out.append({
-            "key": key, "session_id": rec["session_id"], "started": rec["ts"],
-            "phase_at_start": phase, "advanced": advanced, "new_qa_passes": passes,
-            "failures": failures, "question_asked": asked, "cost": cost,
-            "turns": rec.get("turns"), "wall_seconds": wall,
-            **_score({
-                "advanced": WEIGHTS["session_advanced"] * advanced,
-                "qa_passes": WEIGHTS["session_qa_pass"] * passes,
-                "failures": WEIGHTS["session_failed"] * failures,
-                "question": WEIGHTS["session_question"] * asked,
-                "latency": _log_scaled("session_wall", None if wall is None else wall / 60),
-                "usd": _log_scaled("usd", cost),
-            }),
-        })
+        out.append(score_window(key, events[:first], events[first:cursor], rec))
     return out
 
 
