@@ -97,7 +97,7 @@ class Runner:
             if path.exists():
                 self._git("-C", str(self.repo), "worktree", "remove", "--force", str(path))
 
-    def _env(self, wt: Path, scratch: Path) -> dict:
+    def env(self, wt: Path, scratch: Path) -> dict:
         """The child env: the worktree's sources precede any installed copy of the package,
         and no test can reach the real maestro home."""
         env = config.scrubbed_env(self.cfg)
@@ -108,19 +108,27 @@ class Runner:
 
     def _run(self, commands: list[str], wt: Path, scratch: Path) -> int | None:
         """The first non-zero exit code of *commands*, 0 if all pass, None on timeout."""
-        env = self._env(wt, scratch)
+        env = self.env(wt, scratch)
         for command in commands:
-            proc = subprocess.Popen(command, shell=True, cwd=wt, env=env, start_new_session=True,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL)
-            try:
-                code = proc.wait(timeout=RUN_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                return None
-            finally:
-                if proc.poll() is None:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
+            code = execute(command, wt, env)
             if code != 0:
                 return code
         return 0
+
+
+def execute(command: str, cwd: Path, env: dict) -> int | None:
+    """The exit code of shell *command*, or None when it outlives `RUN_TIMEOUT`.
+
+    Its whole process group is killed before returning.
+    """
+    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=env, start_new_session=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    try:
+        return proc.wait(timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
