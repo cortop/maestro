@@ -1302,6 +1302,13 @@ def cmd_scorecard(args) -> int:
     return 0
 
 
+def cmd_rl_tasks_build(args) -> int:
+    """Write the task manifest mined from a repo's merged ticket commits."""
+    from .rl import tasks
+    _print(tasks.build(_cfg(args), args.repo, args.out, validate=args.validate))
+    return 0
+
+
 def cmd_checked(args) -> int:
     """[agent] record that this reconcile step ran to completion and correctly
     found nothing due -- so the no-progress watchdog (`_allow_spawn`) does not
@@ -1886,6 +1893,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "'friction' (tool-failure signatures, writes derived/FRICTION.md)")
     sp.add_argument("--cutoff", default=None,
                     help="tickets only: fold the logs as of this ISO timestamp (UTC if naive)")
+
+    rl = sub.add_parser("rl", help="build reinforcement-learning tasks from repo history")
+    rl_sub = rl.add_subparsers(dest="rl_cmd", required=True)
+    rl_tasks = rl_sub.add_parser("tasks", help="task manifests")
+    tasks_sub = rl_tasks.add_subparsers(dest="rl_tasks_cmd", required=True)
+    sp = tasks_sub.add_parser("build", help="write one JSON line per merged ticket commit that adds a test file")
+    sp.set_defaults(func=cmd_rl_tasks_build)
+    sp.add_argument("--repo", required=True, help="path of the repo to read")
+    sp.add_argument("--out", required=True, help="manifest file to write (JSONL)")
+    sp.add_argument("--validate", action="store_true",
+                    help="run each task's added tests: they must fail at the parent and pass at the commit")
 
     sp = add("ratelimit", cmd_ratelimit, "show/clear the fleet-wide rate-limit pause")
     sp.add_argument("--clear", action="store_true", help="remove any active pause")

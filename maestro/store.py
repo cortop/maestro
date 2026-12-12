@@ -22,6 +22,16 @@ from typing import Iterator
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
+# A commit subject that opens with a ticket key: `<PREFIX>-<number>` then `:` or a space.
+_SUBJECT_KEY_RE = re.compile(r"^([A-Za-z][A-Za-z0-9._]{0,100}-\d{1,20})(?=:|\s|$)")
+
+
+def subject_key(subject: str) -> str | None:
+    """The ticket key a commit subject starts with, or None."""
+    m = _SUBJECT_KEY_RE.match(subject)
+    return m.group(1) if m else None
+
+
 class MaestroError(Exception):
     """Base class for all maestro errors."""
 
@@ -197,6 +207,10 @@ def new_cursor_path(home: Path) -> Path:
 
 def spec_path(home: Path, key: str) -> Path:
     return home / "tickets" / validate_key(key) / "spec.md"
+
+
+def archived_spec_path(home: Path, key: str) -> Path:
+    return home / "tickets" / "_archive" / validate_key(key) / "spec.md"
 
 
 def ticket_dir(home: Path, key: str) -> Path:
