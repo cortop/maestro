@@ -306,6 +306,12 @@ def implicit_default(cfg: Config) -> RepoBinding:
     )
 
 
+def binding_named(cfg: Config, name: str | None) -> RepoBinding:
+    """The binding of the ``[repos.<name>]`` table *name*, else the implicit default."""
+    table = cfg.repos.get(name) if name else None
+    return _binding_from_table(cfg, name, table) if table else implicit_default(cfg)
+
+
 def binding_for_path(cfg: Config, path: Path) -> RepoBinding | None:
     """The binding whose repo directory is *path*, or None when no configured repo is there."""
     candidates = [_binding_from_table(cfg, name, table) for name, table in cfg.repos.items()]
@@ -372,12 +378,7 @@ def resolve(cfg: Config, home: Path, key: str) -> RepoBinding:
 
 
 def _resolve_unstacked(cfg: Config, home: Path, key: str) -> RepoBinding:
-    name = bound_repo_name(home, key)
-    if name:
-        table = cfg.repos.get(name)
-        if table:
-            return _binding_from_table(cfg, name, table)
-    return implicit_default(cfg)
+    return binding_named(cfg, bound_repo_name(home, key))
 
 
 def stacked_dep(home: Path, key: str) -> str | None:
