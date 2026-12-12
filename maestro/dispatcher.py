@@ -4538,7 +4538,7 @@ def _route_ready_fast_path(sweep: _Sweep, key: str, snap, due_reason: str) -> bo
         return True
 
     try:
-        ops.worktree_ensure(cfg, key)
+        ops.worktree_ensure(cfg, key, actor="dispatcher")
     except store.WorktreeHealthRefused as e:
         _ask_park(cfg, key, f"worktree ensure refused: {e}", qid=f"wt-{key}",
                   actor="dispatcher", hook_errors=hook_errors, decisions=decisions,

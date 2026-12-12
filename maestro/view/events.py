@@ -107,7 +107,7 @@ CATEGORY_OF = {
                      ev_types.REVIEW_BRIEF_WRITTEN, ev_types.REVIEW_PENDING_CREATED,
                      ev_types.RESTACK_QUEUED,
                      ev_types.RESTACK_COMPLETED, ev_types.TICKET_STACKED,
-                     ev_types.STACK_RESOLVED), 3),
+                     ev_types.STACK_RESOLVED, ev_types.WORKTREE_BASE_RECORDED), 3),
     **dict.fromkeys((ev_types.AC_VERIFIED, ev_types.TEST_RUN_CAPTURED,
                      ev_types.AC_CHECK_CAPTURED, ev_types.AC_QA_VERDICT,
                      ev_types.POST_QA_SKILL_SPAWNED, ev_types.RESEARCH_PROPOSED), 4),
