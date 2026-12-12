@@ -1292,6 +1292,10 @@ def cmd_scorecard(args) -> int:
         from . import friction
         _print(friction.scorecard(cfg))
         return 0
+    if args.kind == "reward":
+        from . import reward
+        _print(reward.scorecard(cfg))
+        return 0
     rows = decision_labels.regenerate(cfg.home)
     out = {"rows": len(rows), "by_label": decision_labels.label_counts(rows),
            "path": str(decision_labels.answers_path(cfg.home))}
@@ -1887,10 +1891,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--tail", type=int, default=20, help="how many recent sweep decisions to show")
 
     sp = add("scorecard", cmd_scorecard,
-             "print the answer->route label scorecard, or `tickets` outcomes per repo and month, or `friction` tool failures")
-    sp.add_argument("kind", choices=["answers", "tickets", "friction"], nargs="?", default="answers",
+             "print the answer->route label scorecard, or `tickets` outcomes per repo and month, `friction` tool failures, or `reward` scores")
+    sp.add_argument("kind", choices=["answers", "tickets", "friction", "reward"], nargs="?", default="answers",
                     help="'answers' (label scorecard), 'tickets' (per-repo/month outcomes) or "
-                         "'friction' (tool-failure signatures, writes derived/FRICTION.md)")
+                         "'friction' (tool-failure signatures, writes derived/FRICTION.md) or "
+                         "'reward' (one score per ticket and session, read-only)")
     sp.add_argument("--cutoff", default=None,
                     help="tickets only: fold the logs as of this ISO timestamp (UTC if naive)")
 
