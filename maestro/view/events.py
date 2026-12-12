@@ -166,7 +166,7 @@ def _lead_summary(type_: object, payload: dict) -> str:
 def event_summary(ev: dict) -> str:
     """Plain-text one-line payload summary: lead fields for the types in ``_LEAD_KEYS``
     and the verdict / evidence / feedback types, else the first three ``k=v`` pairs."""
-    payload = ev.get("payload")
+    payload = ev_types.without_bodies(ev).get("payload")
     if not isinstance(payload, dict):
         payload = {}
     type_ = ev.get("type")
