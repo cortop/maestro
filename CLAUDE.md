@@ -104,6 +104,7 @@ Supporting:
 - `implementing_brief.py` — classifies the implementing round and assembles `maestro brief` (rounds in `maestro/_implementing_rounds/`).
 - `outcomes.py` — read-only per-repo/month ticket outcome fold (`maestro scorecard tickets`).
 - `friction.py` — read-only fold of session-log tool-failure signatures (`maestro scorecard friction`).
+- `replay.py` — `maestro replay`: rebuild a ticket as it stood at an event seq in a fresh home, with an ancestors-only clone and a config that reaches no real service.
 - `reward.py` — read-only reward score per ticket and session (`maestro scorecard reward`); weights in `reward.WEIGHTS`.
 - `rl/` — `maestro rl tasks build`: `tasks.py` mines merged ticket commits into a task manifest, `validate.py` runs the fail-to-pass check in temporary worktrees.
 - `testlang.py` — per-language test-name extraction and selector formatting.

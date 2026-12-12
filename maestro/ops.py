@@ -786,6 +786,11 @@ def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch
                 f"git worktree add failed for {wt} in {repo}: create "
                 f"({created.stderr.strip()}) and adopt ({adopted.stderr.strip()}) both failed")
 
+    mark_worktree_complete(wt)
+
+
+def mark_worktree_complete(wt: Path) -> None:
+    """Write the completion witness `worktree_ensure` requires before it keeps *wt*."""
     witness = _git_dir(wt) / _WORKTREE_COMPLETE_MARKER
     witness.parent.mkdir(parents=True, exist_ok=True)
     witness.write_text(store.iso_now() + "\n", encoding="utf-8")

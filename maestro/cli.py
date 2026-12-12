@@ -33,6 +33,7 @@ from . import outcomes
 from . import pr_flow
 from . import projection
 from . import ratelimit
+from . import replay
 from . import repos as repos_mod
 from . import review as review_mod
 from . import schedule
@@ -1313,6 +1314,12 @@ def cmd_rl_tasks_build(args) -> int:
     return 0
 
 
+def cmd_replay(args) -> int:
+    """Build a fresh home holding one ticket as it stood at an event seq."""
+    _print(replay.build(_cfg(args), args.key, args.at_seq, args.out))
+    return 0
+
+
 def cmd_checked(args) -> int:
     """[agent] record that this reconcile step ran to completion and correctly
     found nothing due -- so the no-progress watchdog (`_allow_spawn`) does not
@@ -1909,6 +1916,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--out", required=True, help="manifest file to write (JSONL)")
     sp.add_argument("--validate", action="store_true",
                     help="run each task's added tests: they must fail at the parent and pass at the commit")
+
+    sp = add("replay", cmd_replay, "[human] build a fresh home holding one ticket as it stood at an event seq")
+    sp.add_argument("key")
+    sp.add_argument("--at-seq", type=int, required=True, dest="at_seq", help="last event seq to include")
+    sp.add_argument("--out", required=True, help="directory to build into: empty or absent, outside this home")
 
     sp = add("ratelimit", cmd_ratelimit, "show/clear the fleet-wide rate-limit pause")
     sp.add_argument("--clear", action="store_true", help="remove any active pause")
