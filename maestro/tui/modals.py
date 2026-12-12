@@ -16,6 +16,7 @@ from textual.widgets.option_list import Option
 from textual.widgets.selection_list import Selection
 
 from .. import depgraph, dispatcher, fleet, gates, ops, schedule, store
+from ..events import without_bodies
 from ..providers import ollama as ollama_mod
 from ..providers import pi as pi_mod
 from ..statemachine import Phase
@@ -1340,7 +1341,7 @@ class _EventPayloadModal(ModalScreen):
     def __init__(self, event: dict) -> None:
         super().__init__()
         self._event = event
-        self._text = json.dumps(event, indent=2, default=str)
+        self._text = json.dumps(without_bodies(event), indent=2, default=str)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="payload-dialog"):

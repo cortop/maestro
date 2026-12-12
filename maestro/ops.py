@@ -26,7 +26,8 @@ from . import gates
 from . import event_log, inbox, repos as repos_mod, schedule as schedule_mod, snapshot as snap_mod, store
 from . import testlang
 from .config import Config
-from .dispatcher import mint_one, spec_hash_on_disk
+from .dispatcher import mint_one, spec_text_on_disk
+from .dispatcher import spec_hash_on_disk  # noqa: F401 (re-export)
 from .idempotency import content_hash, step_id
 from .statemachine import Phase, can_transition
 
@@ -693,7 +694,7 @@ def _is_empty_branch(repo: str, branch: str, base: str, *, timeout: int) -> bool
 
 
 def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch: str, base: str,
-                              *, timeout: int, fetch_timeout: int) -> None:
+                              *, timeout: int, fetch_timeout: int, actor: str) -> None:
     """Create *wt* on a fresh branch off ``origin/<base>``, or adopt *branch*
     if it already exists -- the same create-then-fallback the old ready.md
     prose did. Raises loudly (never a silent no-op) if both attempts fail.
@@ -767,7 +768,10 @@ def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch
         _run_recovery_git(["git", "-C", repo, "branch", "-D", branch],
                           timeout=timeout, what=f"`git branch -D {branch}`")
         created = _add([str(wt), "-b", branch, f"origin/{base}"], "create", prune_branch=True)
-    if created.returncode != 0:
+    if created.returncode == 0:
+        # Before the witness: a crash in between leaves the base already on record.
+        _record_worktree_base(cfg, key, wt, branch, base, timeout=timeout, actor=actor)
+    else:
         if not _has_prior_implementing_history(cfg, key):
             raise store.MaestroError(
                 f"{key}: refusing to adopt existing branch {branch!r} in {repo} -- {key}'s event "
@@ -785,6 +789,20 @@ def _worktree_create_or_adopt(cfg: Config, key: str, repo: str, wt: Path, branch
     witness = _git_dir(wt) / _WORKTREE_COMPLETE_MARKER
     witness.parent.mkdir(parents=True, exist_ok=True)
     witness.write_text(store.iso_now() + "\n", encoding="utf-8")
+
+
+def _record_worktree_base(cfg: Config, key: str, wt: Path, branch: str, base: str,
+                          *, timeout: int, actor: str) -> None:
+    """Append the commit the just-created *branch* starts from (T-304), read off *wt*'s HEAD."""
+    head = _run_recovery_git(["git", "-C", str(wt), "rev-parse", "HEAD"],
+                             timeout=timeout, what=f"`git rev-parse HEAD` on {wt}")
+    if head.returncode != 0:
+        raise store.MaestroError(
+            f"`git rev-parse HEAD` on {wt} failed (rc={head.returncode}): {head.stderr.strip()}")
+    base_sha = head.stdout.strip()
+    _append(cfg, key, E.WORKTREE_BASE_RECORDED,
+            {"base_sha": base_sha, "base_ref": f"origin/{base}", "branch": branch},
+            actor=actor, sid=step_id(key, "worktree", 0, f"base:{branch}:{base_sha}"))
 
 
 def _prime_worktree_extras(repo: str, wt: Path, *, timeout: int = _GIT_TIMEOUT) -> None:
@@ -944,7 +962,8 @@ def worktree_witness_status(wt: Path, *, timeout: int = _GIT_TIMEOUT, index_prob
     return {"witnessed": False, "backfillable": backfillable, "witness_path": witness}
 
 
-def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None) -> dict:
+def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None,
+                    actor: str = "reconciler") -> dict:
     """Idempotently create-or-adopt *key*'s reconciler worktree, absorb GA-7's
     CLAUDE.local.md/.claude/settings.local.json/node_modules priming, and run
     the resolved repo binding's `prime` command exactly once inside it.
@@ -1006,8 +1025,12 @@ def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None) 
     never a silent success -- if worktree add/adopt fails or times out
     (`worktree_timeout`), or if `prime` exits non-zero or exceeds
     *prime_timeout*; the CLI wrapper surfaces that as a non-zero exit with the
-    repo name and rc in stderr, and appends no event, so no phase transition
-    follows a failed ensure.
+    repo name and rc in stderr, and appends nothing beyond the base record below,
+    so no phase transition follows a failed ensure.
+
+    T-304: creating *branch* appends `events.WORKTREE_BASE_RECORDED` right after
+    the `worktree add`, so it stands even if priming then fails. Adopting an
+    existing branch or worktree appends nothing.
 
     AD-6 ``mode = "local"`` bindings have no worktree at all: a successful,
     side-effect-free no-op.
@@ -1046,7 +1069,7 @@ def worktree_ensure(cfg: Config, key: str, *, prime_timeout: int | None = None) 
                                       timeout=worktree_timeout)
         _worktree_create_or_adopt(cfg, key, repo, wt, branch, binding.base_branch,
                                   timeout=worktree_timeout,
-                                  fetch_timeout=binding.worktree_fetch_timeout)
+                                  fetch_timeout=binding.worktree_fetch_timeout, actor=actor)
         created = True
     else:
         health = worktree_health(wt, timeout=worktree_timeout)
@@ -2587,11 +2610,43 @@ def auto_suggest_acs(cfg: Config, key: str, *, run=None) -> dict:
 
 
 def observe_spec(cfg: Config, key: str, *, actor: str = "reconciler") -> str | None:
-    h = spec_hash_on_disk(cfg.home, key)
-    if h is None:
+    """Record the spec's hash and full text when it differs from the last one observed.
+
+    Returns the hash on disk, or ``None`` when there is no spec.md. A spec reverted to
+    an earlier observed text is recorded again, under a seq-suffixed step id.
+    """
+    text = spec_text_on_disk(cfg.home, key)
+    if text is None:
         return None
-    _append(cfg, key, E.SPEC_OBSERVED, {"spec_hash": h}, actor=actor, sid=f"spec-{key}-{h}")
+    h = content_hash(text)
+    events = event_log.read(cfg.home, key)
+    observed = [e for e in events if e.get("type") == E.SPEC_OBSERVED]
+    if observed and observed[-1]["payload"].get("spec_hash") == h:
+        return h
+    sid = f"spec-{key}-{h}"
+    if any(e.get("step_id") == sid for e in events):
+        sid = f"{sid}-{events[-1]['seq']}"
+    _append(cfg, key, E.SPEC_OBSERVED, {"spec_hash": h, "spec_text": text}, actor=actor, sid=sid)
     return h
+
+
+def spec_text_at(cfg: Config, key: str, seq: int) -> str | None:
+    """The spec text in force at *seq* in *key*'s live log -- see `spec_text_from`."""
+    return spec_text_from(event_log.read(cfg.home, key), seq)
+
+
+def spec_text_from(events: list[dict], seq: int) -> str | None:
+    """The spec text in force at *seq*: that of the latest ``SpecObserved`` at or before it.
+
+    ``None`` when there is no such event or its text was never recorded.
+    """
+    observed = [e["payload"] for e in events
+                if e.get("type") == E.SPEC_OBSERVED and e["seq"] <= seq]
+    if not observed:
+        return None
+    latest = observed[-1]
+    return next((p["spec_text"] for p in reversed(observed)
+                 if p.get("spec_hash") == latest.get("spec_hash") and "spec_text" in p), None)
 
 
 def locate(cfg: Config, key: str) -> dict:

@@ -591,7 +591,7 @@ def cmd_show(args) -> int:
     snap = snap_mod.rebuild(cfg.home, args.key)
     evs = event_log.read(cfg.home, args.key)
     _print({"snapshot": snap.to_dict(),
-            "events": evs[-args.tail:] if args.tail else evs,
+            "events": [events.without_bodies(e) for e in (evs[-args.tail:] if args.tail else evs)],
             "pending_inbox": inbox.pending(cfg.home, args.key)})
     return 0
 
@@ -955,7 +955,8 @@ def cmd_snapshot(args) -> int:
 
 
 def cmd_events(args) -> int:
-    _print(event_log.read(_cfg(args).home, args.key, since=args.since))
+    evs = event_log.read(_cfg(args).home, args.key, since=args.since)
+    _print([events.without_bodies(e) for e in evs])
     return 0
 
 
@@ -1302,6 +1303,13 @@ def cmd_scorecard(args) -> int:
     if agree is not None:
         out["agreement"] = agree
     _print(out)
+    return 0
+
+
+def cmd_rl_tasks_build(args) -> int:
+    """Write the task manifest mined from a repo's merged ticket commits."""
+    from .rl import tasks
+    _print(tasks.build(_cfg(args), args.repo, args.out, validate=args.validate))
     return 0
 
 
@@ -1890,6 +1898,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "'reward' (one score per ticket and session, read-only)")
     sp.add_argument("--cutoff", default=None,
                     help="tickets only: fold the logs as of this ISO timestamp (UTC if naive)")
+
+    rl = sub.add_parser("rl", help="build reinforcement-learning tasks from repo history")
+    rl_sub = rl.add_subparsers(dest="rl_cmd", required=True)
+    rl_tasks = rl_sub.add_parser("tasks", help="task manifests")
+    tasks_sub = rl_tasks.add_subparsers(dest="rl_tasks_cmd", required=True)
+    sp = tasks_sub.add_parser("build", help="write one JSON line per merged ticket commit that adds a test file")
+    sp.set_defaults(func=cmd_rl_tasks_build)
+    sp.add_argument("--repo", required=True, help="path of the repo to read")
+    sp.add_argument("--out", required=True, help="manifest file to write (JSONL)")
+    sp.add_argument("--validate", action="store_true",
+                    help="run each task's added tests: they must fail at the parent and pass at the commit")
 
     sp = add("ratelimit", cmd_ratelimit, "show/clear the fleet-wide rate-limit pause")
     sp.add_argument("--clear", action="store_true", help="remove any active pause")

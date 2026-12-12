@@ -306,6 +306,15 @@ def implicit_default(cfg: Config) -> RepoBinding:
     )
 
 
+def binding_for_path(cfg: Config, path: Path) -> RepoBinding | None:
+    """The binding whose repo directory is *path*, or None when no configured repo is there."""
+    candidates = [_binding_from_table(cfg, name, table) for name, table in cfg.repos.items()]
+    candidates.append(implicit_default(cfg))
+    target = path.resolve()
+    return next((b for b in candidates
+                 if b.path and Path(b.path).expanduser().resolve() == target), None)
+
+
 def bound_repo_name(home: Path, key: str) -> str | None:
     """The raw [repos.<name>] name *key* is bound to, before falling back to the
     implicit default: spec frontmatter `repo:` line, else the TicketCreated

@@ -68,11 +68,17 @@ class DueResult:
     reason: str
 
 
-def spec_hash_on_disk(home: Path, key: str) -> str | None:
+def spec_text_on_disk(home: Path, key: str) -> str | None:
+    """*key*'s spec.md exactly as stored: decoded from bytes, so newlines are not translated."""
     path = store.spec_path(home, key)
     if not path.exists():
         return None
-    return content_hash(path.read_text(encoding="utf-8"))
+    return path.read_bytes().decode("utf-8")
+
+
+def spec_hash_on_disk(home: Path, key: str) -> str | None:
+    text = spec_text_on_disk(home, key)
+    return None if text is None else content_hash(text)
 
 
 _DEPENDS_ON_RE = re.compile(r"^\s*dependsOn\s*:\s*\[([^\]]*)\]", re.MULTILINE)
@@ -4532,7 +4538,7 @@ def _route_ready_fast_path(sweep: _Sweep, key: str, snap, due_reason: str) -> bo
         return True
 
     try:
-        ops.worktree_ensure(cfg, key)
+        ops.worktree_ensure(cfg, key, actor="dispatcher")
     except store.WorktreeHealthRefused as e:
         _ask_park(cfg, key, f"worktree ensure refused: {e}", qid=f"wt-{key}",
                   actor="dispatcher", hook_errors=hook_errors, decisions=decisions,
