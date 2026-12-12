@@ -26,7 +26,8 @@ from . import gates
 from . import event_log, inbox, repos as repos_mod, schedule as schedule_mod, snapshot as snap_mod, store
 from . import testlang
 from .config import Config
-from .dispatcher import mint_one, spec_hash_on_disk
+from .dispatcher import mint_one, spec_text_on_disk
+from .dispatcher import spec_hash_on_disk  # noqa: F401 (re-export)
 from .idempotency import content_hash, step_id
 from .statemachine import Phase, can_transition
 
@@ -2587,11 +2588,38 @@ def auto_suggest_acs(cfg: Config, key: str, *, run=None) -> dict:
 
 
 def observe_spec(cfg: Config, key: str, *, actor: str = "reconciler") -> str | None:
-    h = spec_hash_on_disk(cfg.home, key)
-    if h is None:
+    """Record the spec's hash and full text when it differs from the last one observed.
+
+    Returns the hash on disk, or ``None`` when there is no spec.md. A spec reverted to
+    an earlier observed text is recorded again, under a seq-suffixed step id.
+    """
+    text = spec_text_on_disk(cfg.home, key)
+    if text is None:
         return None
-    _append(cfg, key, E.SPEC_OBSERVED, {"spec_hash": h}, actor=actor, sid=f"spec-{key}-{h}")
+    h = content_hash(text)
+    events = event_log.read(cfg.home, key)
+    observed = [e for e in events if e.get("type") == E.SPEC_OBSERVED]
+    if observed and observed[-1]["payload"].get("spec_hash") == h:
+        return h
+    sid = f"spec-{key}-{h}"
+    if any(e.get("step_id") == sid for e in events):
+        sid = f"{sid}-{events[-1]['seq']}"
+    _append(cfg, key, E.SPEC_OBSERVED, {"spec_hash": h, "spec_text": text}, actor=actor, sid=sid)
     return h
+
+
+def spec_text_at(cfg: Config, key: str, seq: int) -> str | None:
+    """The spec text in force at *seq*: that of the latest ``SpecObserved`` at or before it.
+
+    ``None`` when there is no such event or its text was never recorded.
+    """
+    observed = [e["payload"] for e in event_log.read(cfg.home, key)
+                if e.get("type") == E.SPEC_OBSERVED and e["seq"] <= seq]
+    if not observed:
+        return None
+    latest = observed[-1]
+    return next((p["spec_text"] for p in reversed(observed)
+                 if p.get("spec_hash") == latest.get("spec_hash") and "spec_text" in p), None)
 
 
 def locate(cfg: Config, key: str) -> dict:

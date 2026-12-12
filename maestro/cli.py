@@ -591,7 +591,7 @@ def cmd_show(args) -> int:
     snap = snap_mod.rebuild(cfg.home, args.key)
     evs = event_log.read(cfg.home, args.key)
     _print({"snapshot": snap.to_dict(),
-            "events": evs[-args.tail:] if args.tail else evs,
+            "events": [events.without_bodies(e) for e in (evs[-args.tail:] if args.tail else evs)],
             "pending_inbox": inbox.pending(cfg.home, args.key)})
     return 0
 
@@ -955,7 +955,8 @@ def cmd_snapshot(args) -> int:
 
 
 def cmd_events(args) -> int:
-    _print(event_log.read(_cfg(args).home, args.key, since=args.since))
+    evs = event_log.read(_cfg(args).home, args.key, since=args.since)
+    _print([events.without_bodies(e) for e in evs])
     return 0
 
 

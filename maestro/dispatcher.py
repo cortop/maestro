@@ -68,11 +68,17 @@ class DueResult:
     reason: str
 
 
-def spec_hash_on_disk(home: Path, key: str) -> str | None:
+def spec_text_on_disk(home: Path, key: str) -> str | None:
+    """*key*'s spec.md exactly as stored: decoded from bytes, so newlines are not translated."""
     path = store.spec_path(home, key)
     if not path.exists():
         return None
-    return content_hash(path.read_text(encoding="utf-8"))
+    return path.read_bytes().decode("utf-8")
+
+
+def spec_hash_on_disk(home: Path, key: str) -> str | None:
+    text = spec_text_on_disk(home, key)
+    return None if text is None else content_hash(text)
 
 
 _DEPENDS_ON_RE = re.compile(r"^\s*dependsOn\s*:\s*\[([^\]]*)\]", re.MULTILINE)

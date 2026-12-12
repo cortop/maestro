@@ -7,7 +7,9 @@ from __future__ import annotations
 
 # Lifecycle
 TICKET_CREATED = "TicketCreated"        # {title, source, spec_hash, repo}
-SPEC_OBSERVED = "SpecObserved"          # {spec_hash}  reconciler folded the current spec
+SPEC_OBSERVED = "SpecObserved"          # {spec_hash, spec_text?}  reconciler folded the current spec
+                                         # spec_text: the whole spec.md that hashes to spec_hash;
+                                         # print events through `without_bodies`
 PHASE_CHANGED = "PhaseChanged"          # {phase, reason, forced_by?}  forced_by: actor who used --force past the AC gate
 FINALIZED = "Finalized"                 # {}  tombstone -> swept to archive
 
@@ -197,3 +199,12 @@ CHECKED = "Checked"                     # {}  reconciler ran to completion, corr
 # already happened — used to make re-spawn after a crash idempotent.
 SIDE_EFFECTING = frozenset({PR_OPENED, PR_UPDATED, FINALIZED, QUESTION_ASKED, RESTACK_COMPLETED,
                             STACK_RESOLVED})
+
+
+def without_bodies(ev: dict) -> dict:
+    """*ev* with its ``spec_text`` body replaced by a size marker, for surfaces that print payloads."""
+    payload = ev.get("payload")
+    if ev.get("type") != SPEC_OBSERVED or not isinstance(payload, dict) or "spec_text" not in payload:
+        return ev
+    marker = f"<{len(str(payload['spec_text']))} chars elided>"
+    return {**ev, "payload": {**payload, "spec_text": marker}}
