@@ -2609,11 +2609,16 @@ def observe_spec(cfg: Config, key: str, *, actor: str = "reconciler") -> str | N
 
 
 def spec_text_at(cfg: Config, key: str, seq: int) -> str | None:
+    """The spec text in force at *seq* in *key*'s live log -- see `spec_text_from`."""
+    return spec_text_from(event_log.read(cfg.home, key), seq)
+
+
+def spec_text_from(events: list[dict], seq: int) -> str | None:
     """The spec text in force at *seq*: that of the latest ``SpecObserved`` at or before it.
 
     ``None`` when there is no such event or its text was never recorded.
     """
-    observed = [e["payload"] for e in event_log.read(cfg.home, key)
+    observed = [e["payload"] for e in events
                 if e.get("type") == E.SPEC_OBSERVED and e["seq"] <= seq]
     if not observed:
         return None
