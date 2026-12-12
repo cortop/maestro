@@ -324,6 +324,17 @@ def reap_children() -> int:
     return reaped
 
 
+def child_running(pid: int) -> bool | None:
+    """Whether the reconciler this process spawned as *pid* is still running.
+
+    None when *pid* is not one of this process's unreaped children.
+    """
+    for proc in _CHILDREN:
+        if proc.pid == pid:
+            return proc.poll() is None
+    return None
+
+
 def _launch_detached(home: Path, key: str, cmd: list[str], cwd: Path, env: dict,
                      log_file: Path | None, *, prompt: str, runner: str) -> int:
     """Launch *cmd* as a fully detached reconciler session for *key* and
