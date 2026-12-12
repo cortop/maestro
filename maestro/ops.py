@@ -2919,8 +2919,10 @@ def _write_digest_sidecar(cfg: Config, key: str, f: dict, plan: list[dict]) -> N
         busy = max(0.0, os.stat(f["path"]).st_mtime - sess["epoch"])
         digest = rounds_view.session_digest(cfg.home, key, sess, None,
                                             listed[0]["path"] if listed else None)
+        figures = sessions_mod.log_figures(Path(f["path"]))
         store.atomic_write(target, json.dumps(
-            {"version": 1, "session": sess, "busy": busy, "digest": digest}, sort_keys=True))
+            {"version": 2, "session": sess, "busy": busy, "digest": digest, "figures": figures},
+            sort_keys=True))
     except Exception:  # a digest failure must not keep a stale log on disk
         return
 
