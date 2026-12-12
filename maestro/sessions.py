@@ -86,6 +86,9 @@ _SESSION_FILE_RE = re.compile(
 # It never matches ``_SESSION_FILE_RE``, so listing and pruning ignore it.
 SIDECAR_SUFFIX = ".summary.json"
 
+# T-305: the per-session numbers that outlive a prune, named as ``steplog.result_summary`` names them.
+FIGURES = ("cost", "turns", "duration_ms", "tokens", "denials")
+
 # Maps a matched filename ``ext`` to the ``format`` value reported to callers. Any
 # ``ext`` not listed here falls back to "text" -- there is currently no such case
 # (the regex's alternation is closed), but the fallback keeps this mapping additive
@@ -160,11 +163,66 @@ def read_sidecar(path: Path) -> dict | None:
         and isinstance(data.get("digest"), dict) else None
 
 
+def log_figures(path: Path) -> dict:
+    """The ``FIGURES`` of the log at *path*; each is None when the log does not carry it.
+
+    Only a Claude stream-json log with a ``result`` record has figures, and ``tokens``
+    further needs an assistant ``usage``: unknown is never reported as zero.
+    Raises ``OSError`` when the log cannot be read.
+    """
+    from . import steplog
+    figures = dict.fromkeys(FIGURES)
+    if not path.name.endswith(".stream.jsonl"):
+        return figures
+    saw_result = saw_usage = False
+
+    def records():
+        nonlocal saw_result, saw_usage
+        for _offset, obj in steplog.iter_records(path):
+            if isinstance(obj, dict):
+                if obj.get("type") == "result":
+                    saw_result = True
+                elif obj.get("type") == "assistant" and isinstance(obj.get("message"), dict) \
+                        and isinstance(obj["message"].get("usage"), dict):
+                    saw_usage = True
+            yield obj
+
+    summary = steplog.result_summary(records())
+    if saw_result:
+        figures.update({name: summary[name] for name in FIGURES})
+        if not saw_usage:
+            figures["tokens"] = None
+    return figures
+
+
+def _sidecar_figures(data: dict) -> dict:
+    """The ``FIGURES`` stored in a parsed sidecar; None for any it lacks."""
+    stored = data.get("figures")
+    stored = stored if isinstance(stored, dict) else {}
+    return {name: stored.get(name) for name in FIGURES}
+
+
+def session_figures(home: Path, key: str, session_id: str) -> dict | None:
+    """The ``FIGURES`` of one session: from its live log, else from its sidecar.
+
+    None when the session has neither.
+    """
+    logs = [s for s in list_sessions(home, key) if s["session_id"] == session_id]
+    logs.sort(key=lambda s: s["format"] == "text")  # a structured log beats its .log sibling
+    for sess in logs:
+        try:
+            return log_figures(Path(sess["path"]))
+        except OSError:  # pruned since it was listed
+            continue
+    data = read_sidecar(sidecar_path(home, key, session_id))
+    return None if data is None else _sidecar_figures(data)
+
+
 def list_pruned(home: Path, key: str) -> list[dict]:
     """Sessions whose log is gone but whose digest sidecar remains, newest-first.
 
     Each entry is the stored ``list_sessions``-shaped metadata with ``path`` naming the
-    deleted log, plus ``pruned`` and ``sidecar``.
+    deleted log, plus ``pruned``, ``sidecar``, ``busy`` and every name in ``FIGURES``.
     """
     store.validate_key(key)
     log_dir = home / "agent-logs" / key
@@ -178,7 +236,7 @@ def list_pruned(home: Path, key: str) -> list[dict]:
         if data is None or Path(data["session"].get("path", "")).exists():
             continue
         out.append({**data["session"], "pruned": True, "sidecar": str(f),
-                    "busy": data.get("busy")})
+                    "busy": data.get("busy"), **_sidecar_figures(data)})
     out.sort(key=lambda d: d.get("epoch", 0.0), reverse=True)
     return out
 
