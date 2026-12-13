@@ -34,6 +34,25 @@ def find_task(rows: list[dict], key: str) -> dict:
     return found[-1]
 
 
+def split_tasks(manifest: str, split: str) -> dict[str, dict]:
+    """``key -> row`` of the usable tasks of *split*, one per key, in manifest order."""
+    wanted = SPLITS[split]
+    by_key = {r["key"]: r for r in load_manifest(manifest)
+              if r.get("split") == wanted and r.get("valid") is not False}
+    if not by_key:
+        raise store.MaestroError(f"{manifest}: no usable task in split {split!r}")
+    return by_key
+
+
+def check_run_dir(cfg: Config, out: Path) -> Path:
+    """*out* resolved, refused when it lies inside the source home."""
+    out = out.resolve()
+    home = cfg.home.resolve()
+    if out == home or home in out.parents:
+        raise store.MaestroError(f"--run-dir {out} is inside the source home {home}")
+    return out
+
+
 def run(cfg: Config, manifest: str, split: str, *, max_usd: float, max_rollouts: int,
         run_dir: str | None = None, repeats: int = 1, repo: str | None = None,
         max_steps: int = episode.DEFAULT_MAX_STEPS,
@@ -53,17 +72,11 @@ def run(cfg: Config, manifest: str, split: str, *, max_usd: float, max_rollouts:
     episode.check_limits(max_steps, timeout)
     wanted = SPLITS[split]
     # One rollout per task key: the ledger identifies a rollout by (task, repeat).
-    by_key = {r["key"]: r for r in load_manifest(manifest)
-              if r.get("split") == wanted and r.get("valid") is not False}
-    if not by_key:
-        raise store.MaestroError(f"{manifest}: no usable task in split {split!r}")
+    by_key = split_tasks(manifest, split)
 
     default = Path(manifest).expanduser()
     out = Path(run_dir).expanduser() if run_dir else default.with_name(f"{default.name}.{wanted}.run")
-    out = out.resolve()
-    home = cfg.home.resolve()
-    if out == home or home in out.parents:
-        raise store.MaestroError(f"--run-dir {out} is inside the source home {home}")
+    out = check_run_dir(cfg, out)
     out.mkdir(parents=True, exist_ok=True)
 
     with store.file_lock(out / LEDGER):

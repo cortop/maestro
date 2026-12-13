@@ -23,6 +23,9 @@ DEFAULT_MAX_STEPS = 20
 DEFAULT_TIMEOUT = 3600.0
 _ACTOR = "maestro-rl"
 _SKILL_GLOB = ".claude/commands/maestro-reconcile*.md"
+# A candidate skill runs under its own command name, so that no skill of the operator's
+# user-level commands directory can shadow it.
+CANDIDATE_COMMAND = "maestro-rl-candidate"
 
 
 @dataclass
@@ -59,11 +62,12 @@ def check_limits(max_steps: int, timeout: float) -> None:
 
 
 def run(source: Source, task: dict, out: Path, *, max_steps: int = DEFAULT_MAX_STEPS,
-        timeout: float = DEFAULT_TIMEOUT) -> dict:
+        timeout: float = DEFAULT_TIMEOUT, candidate: str | None = None) -> dict:
     """Run *task* (a manifest row) in a fresh home at *out* and return its record.
 
     ``ended_by`` is ``"handoff"`` (the ticket left implementing), ``"question"``,
-    ``"timeout"``, ``"step-cap"`` or ``"rate-limit"``.
+    ``"timeout"``, ``"step-cap"`` or ``"rate-limit"``. *candidate* is the text of an
+    implementing skill to run in place of the repo's; it is written into *out* only.
     """
     check_limits(max_steps, timeout)
     key = task["key"]
@@ -73,6 +77,9 @@ def run(source: Source, task: dict, out: Path, *, max_steps: int = DEFAULT_MAX_S
     out = Path(out).expanduser().resolve()
     home_cfg = _build_home(source, task, out)
     skills = _overlay_skills(source.repo, store.worktree_path(out, key))
+    if candidate is not None:
+        home_cfg, installed = _install_candidate(home_cfg, out, key, candidate)
+        skills.append(installed)
 
     initial = event_log.read(out, key)
     env_overlay = episode.session_env(source.cfg, home_cfg, out)
@@ -202,6 +209,21 @@ def _overlay_skills(repo: Path, wt: Path) -> list[tuple[Path, bytes | None, byte
         target.write_bytes(new)
         written.append((target, old, new))
     return written
+
+
+def _install_candidate(cfg: Config, home: Path, key: str,
+                       text: str) -> tuple[Config, tuple[Path, None, bytes]]:
+    """Write *text* as the worktree's implementing command and route the episode to it."""
+    runner = dispatcher.resolve_runner(cfg, key, Phase.IMPLEMENTING.value)[0]
+    if runner != "claude":
+        raise store.MaestroError(f"{key}: a candidate skill needs the claude runner, not {runner}")
+    wt = store.worktree_path(home, key)
+    rel = f".claude/commands/{CANDIDATE_COMMAND}-{Phase.IMPLEMENTING.value}.md"
+    target, content = wt / rel, text.encode("utf-8")
+    _exclude(wt, rel)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+    return replace(cfg, reconcile_command=f"/{CANDIDATE_COMMAND}"), (target, None, content)
 
 
 def _exclude(wt: Path, rel: str) -> None:
