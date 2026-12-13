@@ -107,7 +107,7 @@ Supporting:
 - `replay.py` — `maestro replay`: rebuild a ticket as it stood at an event seq in a fresh home, with an ancestors-only clone and a config that reaches no real service.
 - `episode.py` — `maestro replay --run`: one reconciler step in a replay home, `gh` stubbed, scored into an episode record.
 - `reward.py` — read-only reward score per ticket and session (`maestro scorecard reward`); weights in `reward.WEIGHTS`.
-- `rl/` — `maestro rl tasks`: `tasks.py` mines merged ticket commits into a task manifest, `validate.py` runs the fail-to-pass check in temporary worktrees, `rl/episode.py` runs one task as an episode graded by its hidden tests, `baseline.py` rolls out a split under hard caps.
+- `rl/` — `maestro rl tasks`: `tasks.py` mines merged ticket commits into a task manifest, `validate.py` runs the fail-to-pass check in temporary worktrees, `rl/episode.py` runs one task as an episode graded by its hidden tests, `baseline.py` rolls out a split under hard caps, `evolve.py` (`maestro rl evolve`) proposes edits to a reconcile skill and keeps those that win on held-out tasks.
 - `testlang.py` — per-language test-name extraction and selector formatting.
 - `skills_install.py` — `maestro install-commands` (payload in `maestro/_skill_commands/`).
 - `fleet.py` — launchd LaunchAgent management + pause switch.

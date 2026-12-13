@@ -1339,6 +1339,17 @@ def cmd_rl_tasks_baseline(args) -> int:
     return 0
 
 
+def cmd_rl_evolve(args) -> int:
+    """Evolve a reconcile skill under hard caps; non-zero when the run was cut short."""
+    from .rl import evolve
+    summary = evolve.run(_cfg(args), args.manifest, args.phase, max_usd=args.max_usd,
+                         max_rollouts=args.max_rollouts, run_dir=args.run_dir,
+                         iterations=args.iterations, proposer_model=args.proposer_model,
+                         repo=args.repo, max_steps=args.max_steps, timeout=args.timeout)
+    _print(summary)
+    return 1 if summary["stopped_by"] in evolve.FAILED_STOPS else 0
+
+
 def cmd_replay(args) -> int:
     """Build a fresh home holding one ticket as it stood at an event seq; with `--run`,
     run one reconciler step in it and print the episode record (a list when K > 1)."""
@@ -1970,6 +1981,20 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--repo", default=None, help="repo the manifest was built from (default: the default binding)")
         sp.add_argument("--max-steps", type=int, default=20, help="reconcile steps per episode (default 20)")
         sp.add_argument("--timeout", type=float, default=3600.0, help="seconds per episode (default 3600)")
+
+    sp = rl_sub.add_parser("evolve", help="propose edits to a reconcile skill and keep those that win on held-out tasks")
+    sp.set_defaults(func=cmd_rl_evolve)
+    sp.add_argument("manifest", help="manifest written by `rl tasks build`")
+    sp.add_argument("--phase", required=True, help="skill to evolve: implementing")
+    sp.add_argument("--max-usd", type=float, required=True, help="cap on the run directory's session cost")
+    sp.add_argument("--max-rollouts", type=int, required=True, help="cap on the run directory's rollouts")
+    sp.add_argument("--iterations", type=int, default=5, help="proposals at most (default 5)")
+    sp.add_argument("--proposer-model", default=None, help="model of the proposer (default: research_model)")
+    sp.add_argument("--run-dir", default=None,
+                    help="ledger, homes, patch and report; re-running resumes (default: <manifest>.evolve-<phase>.run)")
+    sp.add_argument("--repo", default=None, help="repo the manifest was built from (default: the default binding)")
+    sp.add_argument("--max-steps", type=int, default=20, help="reconcile steps per episode (default 20)")
+    sp.add_argument("--timeout", type=float, default=3600.0, help="seconds per episode or proposal (default 3600)")
 
     sp = add("replay", cmd_replay, "[human] build a fresh home holding one ticket as it stood at an event seq")
     sp.add_argument("key")
