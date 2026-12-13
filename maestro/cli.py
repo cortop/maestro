@@ -1315,6 +1315,30 @@ def cmd_rl_tasks_build(args) -> int:
     return 0
 
 
+def cmd_rl_tasks_run(args) -> int:
+    """Run one manifest task as an episode and print its record."""
+    import tempfile
+
+    from .rl import baseline
+    from .rl import episode as task_episode
+    task = baseline.find_task(baseline.load_manifest(args.manifest), args.task)
+    task_episode.check_limits(args.max_steps, args.timeout)
+    source = task_episode.source_for(_cfg(args), args.repo)
+    out = args.out or tempfile.mkdtemp(prefix="maestro-rl-episode-")
+    _print(task_episode.run(source, task, out, max_steps=args.max_steps, timeout=args.timeout))
+    return 0
+
+
+def cmd_rl_tasks_baseline(args) -> int:
+    """Roll out a manifest split under hard caps and print its pass rate."""
+    from .rl import baseline
+    _print(baseline.run(_cfg(args), args.manifest, args.split, max_usd=args.max_usd,
+                        max_rollouts=args.max_rollouts, run_dir=args.run_dir,
+                        repeats=args.repeats, repo=args.repo, max_steps=args.max_steps,
+                        timeout=args.timeout))
+    return 0
+
+
 def cmd_replay(args) -> int:
     """Build a fresh home holding one ticket as it stood at an event seq; with `--run`,
     run one reconciler step in it and print the episode record (a list when K > 1)."""
@@ -1927,6 +1951,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--out", required=True, help="manifest file to write (JSONL)")
     sp.add_argument("--validate", action="store_true",
                     help="run each task's added tests: they must fail at the parent and pass at the commit")
+
+    run_sp = tasks_sub.add_parser("run", help="run one task as an episode and grade it with its hidden tests")
+    run_sp.set_defaults(func=cmd_rl_tasks_run)
+    run_sp.add_argument("--task", required=True, help="ticket key of the manifest row")
+    run_sp.add_argument("--out", default=None,
+                        help="home to build into, empty or absent (default: a new temporary directory)")
+    base_sp = tasks_sub.add_parser("baseline", help="roll out a split under hard caps and report the pass rate")
+    base_sp.set_defaults(func=cmd_rl_tasks_baseline)
+    base_sp.add_argument("--split", required=True, choices=["held-out", "heldout", "train"])
+    base_sp.add_argument("--max-usd", type=float, required=True, help="cap on the run directory's session cost")
+    base_sp.add_argument("--max-rollouts", type=int, required=True, help="cap on the run directory's rollouts")
+    base_sp.add_argument("--repeats", type=int, default=1, help="rollouts per task, run round-robin (default 1)")
+    base_sp.add_argument("--run-dir", default=None,
+                         help="ledger and episode homes; re-running resumes (default: <manifest>.<split>.run)")
+    for sp in (run_sp, base_sp):
+        sp.add_argument("manifest", help="manifest written by `rl tasks build`")
+        sp.add_argument("--repo", default=None, help="repo the manifest was built from (default: the default binding)")
+        sp.add_argument("--max-steps", type=int, default=20, help="reconcile steps per episode (default 20)")
+        sp.add_argument("--timeout", type=float, default=3600.0, help="seconds per episode (default 3600)")
 
     sp = add("replay", cmd_replay, "[human] build a fresh home holding one ticket as it stood at an event seq")
     sp.add_argument("key")

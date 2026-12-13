@@ -35,7 +35,7 @@ def build(cfg: Config, key: str, at_seq: int, out: str | os.PathLike) -> dict:
     """
     store.validate_key(key)
     out = Path(out).expanduser().resolve()
-    _check_out(cfg.home, out)
+    check_out(cfg.home, out)
 
     lines, events = _log_prefix(cfg.home, key, at_seq)
     spec = ops.spec_text_from(events, at_seq)
@@ -55,18 +55,18 @@ def build(cfg: Config, key: str, at_seq: int, out: str | os.PathLike) -> dict:
     try:
         out.mkdir(parents=True, exist_ok=True)
         branch = f"{binding.branch_prefix}{key}"
-        _build_repo(out, key, source, checkout, base, base_branches, branch,
+        build_repo(out, key, source, checkout, base, base_branches, branch,
                     push_branch=snap.pr_number is not None)
         _write_home(cfg, out, key, lines, spec, name)
     except BaseException:
-        _discard(out, keep_dir=existed)
+        discard(out, keep_dir=existed)
         raise
     return {"home": str(out), "key": key, "at_seq": at_seq, "commit": checkout,
             "base_sha": base, "worktree": str(store.worktree_path(out, key)),
             "repo_path": str(out / "repo")}
 
 
-def _check_out(home: Path, out: Path) -> None:
+def check_out(home: Path, out: Path) -> None:
     home = home.resolve()
     if out == home or home in out.parents or _same_dir_as_an_ancestor(out, home):
         raise store.MaestroError(f"--out {out} is inside the source home {home}")
@@ -140,7 +140,7 @@ def _resolve(repo: Path, sha) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def _build_repo(out: Path, key: str, source: Path, checkout: str, base: str,
+def build_repo(out: Path, key: str, source: Path, checkout: str, base: str,
                 base_branches: list[str], branch: str, *, push_branch: bool) -> None:
     """An origin, a clone of it and *key*'s worktree, holding only *checkout*'s history.
 
@@ -179,13 +179,18 @@ def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 def _write_home(cfg: Config, out: Path, key: str, lines: list[bytes], spec: str,
                 repo_name: str | None) -> None:
+    write_home_config(cfg, out, repo_name)
+    store.events_path(out, key).write_bytes(b"".join(line + b"\n" for line in lines))
+    store.atomic_write(store.spec_path(out, key), spec)
+    snap_mod.rebuild(out, key)
+
+
+def write_home_config(cfg: Config, out: Path, repo_name: str | None) -> None:
+    """The directories and config.toml of a home at *out* that reaches no real service."""
     for name in ("events", "inbox", "tickets", "derived/snapshots", "derived/cursors",
                  "derived/claims", "derived/context", "derived/locate", "agent-logs"):
         (out / name).mkdir(parents=True, exist_ok=True)
-    store.events_path(out, key).write_bytes(b"".join(line + b"\n" for line in lines))
-    store.atomic_write(store.spec_path(out, key), spec)
     store.atomic_write(config_path(out), _toml(_replay_config(cfg, out, repo_name)))
-    snap_mod.rebuild(out, key)
 
 
 def _replay_config(cfg: Config, out: Path, repo_name: str | None) -> dict:
@@ -248,7 +253,7 @@ def _toml_value(value) -> str:
     return "{" + ", ".join(f"{_toml_key(k)} = {_toml_value(v)}" for k, v in value.items()) + "}"
 
 
-def _discard(out: Path, *, keep_dir: bool) -> None:
+def discard(out: Path, *, keep_dir: bool) -> None:
     """Remove a partial build; *out* was empty or absent before it."""
     if not keep_dir:
         shutil.rmtree(out, ignore_errors=True)
