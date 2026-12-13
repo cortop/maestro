@@ -198,7 +198,15 @@ def test_each_iteration_trains_proposes_and_evaluates(world, capsys):
     first, second = world.asked()
     attempts = re.findall(r'<attempt task="(T-\d)" tests_passed="(\d)/2" score="(-?[\d.]+)"',
                           first["prompt"])
-    assert sorted(a[:2] for a in attempts) == [("T-1", "2"), ("T-2", "2"), ("T-4", "0"), ("T-5", "0")]
+    shown = {task: passed for task, passed, _score in attempts}
+    best, worst = {"T-1", "T-2"}, set(shown) - {"T-1", "T-2"}
+    assert len(attempts) == 4 and best <= set(shown) and len(worst) == 2
+    assert worst <= {"T-3", "T-4", "T-5"}
+    assert shown =={**dict.fromkeys(best, "2"), **dict.fromkeys(worst, "0")}
+    # The score includes wall time, so which failing tasks rank last varies from run to run.
+    scores = {e["task"]: e["reward"] for e in world.ledger() if e["kind"] == "rollout"}
+    [omitted] = {"T-3", "T-4", "T-5"} - worst
+    assert all(scores[omitted] >= scores[t] for t in worst)
     assert "working on T-1" in first["prompt"] and "[Bash] cat calc.py" in first["prompt"]
     assert base in first["prompt"]
     # No tools and an empty directory: the proposer can read nothing but its prompt.
