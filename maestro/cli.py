@@ -1319,7 +1319,8 @@ def cmd_rl_tasks_run(args) -> int:
     """Run one manifest task as an episode and print its record."""
     import tempfile
 
-    from .rl import baseline, episode as task_episode
+    from .rl import baseline
+    from .rl import episode as task_episode
     task = baseline.find_task(baseline.load_manifest(args.manifest), args.task)
     task_episode.check_limits(args.max_steps, args.timeout)
     source = task_episode.source_for(_cfg(args), args.repo)
