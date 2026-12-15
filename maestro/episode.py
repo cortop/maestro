@@ -101,18 +101,20 @@ def _episode(source: Config, home: Path, key: str, at_seq: int, timeout: float) 
 
 
 def step(cfg: Config, home: Path, key: str, sessions, env_overlay: dict[str, str],
-         deadline: float) -> tuple[str, str, str | None, float]:
+         deadline: float, *, model_override: str | None = None
+         ) -> tuple[str, str, str | None, float]:
     """Spawn one reconciler for *key* the way a sweep would and see it to its end.
 
     Returns ``(ended_by, runner, model, wall seconds)``, ``ended_by`` being ``"exit"``,
     ``"question"`` or ``"timeout"`` (*deadline*, on the monotonic clock). No session
-    is left running.
+    is left running. *model_override* replaces the model the spec and config resolve to.
     """
     snap = snap_mod.load(home, key)
     phase = snap.phase
     runner, runner_model = dispatcher.resolve_runner(cfg, key, phase)
     _preflight(cfg, key, runner, runner_model)
     model, effort = dispatcher._resolve_model_effort(cfg, key)
+    model = model_override or model
     command = dispatcher.resolve_reconcile_command(cfg, phase, snap.kind)
     binding = repos.resolve(cfg, home, key)
     disallowed, allowed = dispatcher.spawn_tools(cfg, phase, snap.kind, binding, command)

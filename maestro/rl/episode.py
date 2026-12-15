@@ -7,6 +7,7 @@ import time
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Callable
 
 from .. import config, dispatcher, episode, event_log, ops, replay, repos, reward, steplog, store
 from .. import events as E
@@ -154,9 +155,19 @@ def _rate_limited(home: Path, key: str) -> bool:
         outcome["outcome"] != "success" and info.get("status") == "rejected")
 
 
-def _build_home(source: Source, task: dict, out: Path) -> Config:
+def _build_home(source: Source, task: dict, out: Path, *,
+                events: tuple[tuple[str, dict], ...] | None = None,
+                prepare: Callable[[Config], None] | None = None) -> Config:
     """A fresh home at *out*: the task's ticket, approved and implementing, with a worktree
-    at the parent commit in a repo holding only that commit's history."""
+    at the parent commit in a repo holding only that commit's history.
+
+    *events* replaces the events appended after the ticket is minted (default: approved,
+    then implementing); *prepare* runs on the built config before the worktree is primed.
+    """
+    if events is None:
+        events = ((E.APPROVED, {}),
+                  (E.PHASE_CHANGED, {"phase": Phase.IMPLEMENTING.value,
+                                     "reason": "worktree ready"}))
     key, base = task["key"], source.binding.base_branch
     branch = f"{source.binding.branch_prefix}{key}"
     replay.check_out(source.cfg.home, out)
@@ -176,11 +187,11 @@ def _build_home(source: Source, task: dict, out: Path) -> Config:
         ops._record_worktree_base(cfg, key, store.worktree_path(out, key), branch, base,
                                   timeout=cfg.worktree_timeout, actor=_ACTOR)
         ops.observe_spec(cfg, key, actor=_ACTOR)
-        for type_, payload in ((E.APPROVED, {}),
-                               (E.PHASE_CHANGED, {"phase": Phase.IMPLEMENTING.value,
-                                                  "reason": "worktree ready"})):
+        for n, (type_, payload) in enumerate(events):
             ops._append(cfg, key, type_, payload, actor=_ACTOR,
-                        sid=step_id(key, "rl-episode", 0, type_))
+                        sid=step_id(key, "rl-episode", n, type_))
+        if prepare is not None:
+            prepare(cfg)
         ops.worktree_ensure(cfg, key, actor=_ACTOR)  # runs the repo's `prime`
     except BaseException:
         replay.discard(out, keep_dir=existed)
@@ -312,13 +323,22 @@ def _passing(runner: validate.Runner, wt: Path, env: dict, path: str,
 
 def _passed_names(report: Path) -> set[str]:
     """Test names whose every case in the junit *report* passed (parameters merged)."""
+    return outcome_names(report)[0]
+
+
+def outcome_names(report: Path) -> tuple[set[str], set[str]]:
+    """``(passed, failed)`` test names of the junit *report*, parameters merged.
+
+    A name with any failing, erroring or skipped case is failed; both are empty for a
+    report that cannot be read.
+    """
     try:
         root = ElementTree.parse(report).getroot()
     except (OSError, ElementTree.ParseError):
-        return set()
+        return set(), set()
     passed, failed = set(), set()
     for case in root.iter("testcase"):
         name = case.get("name", "").split("[", 1)[0]
         bad = any(case.find(tag) is not None for tag in ("failure", "error", "skipped"))
         (failed if bad else passed).add(name)
-    return passed - failed
+    return passed - failed, failed
