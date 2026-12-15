@@ -1,8 +1,6 @@
 """T-315: base-branch CI watch. Every flow drives a real `dispatch(...)` sweep over a temp
 home; only the external GitHub boundary (`FakeVCS`, and `_run` for the `gh` adapter) is faked."""
-import io
 import json
-from contextlib import redirect_stdout
 
 import pytest
 
