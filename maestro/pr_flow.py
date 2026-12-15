@@ -12,6 +12,7 @@ from .config import Config
 from .statemachine import Phase
 
 _TIMEOUT = 300
+_LINT_TIMEOUT = 300
 
 # round -> (route when the PR is a draft, route when it is ready).
 # T-209: a draft PR's CI-fix round is a new diff nobody has judged, so it goes to `qa`.
@@ -42,6 +43,30 @@ def _must(args: list[str], what: str, **kw) -> subprocess.CompletedProcess:
     if p.returncode != 0:
         raise store.MaestroError(f"{what} failed (rc={p.returncode}): {(p.stderr or p.stdout).strip()[:500]}")
     return p
+
+
+def _lint_gate(binding, wt: Path) -> None:
+    """Refuse unless the repo's `lint_command` passes in *wt*; a no-op when it is unset.
+
+    Only checks: the tree is never edited. A missing executable and a timeout each get
+    their own message, so neither reads as a lint failure.
+    """
+    cmd = (binding.lint_command or "").strip()
+    if not cmd:
+        return
+    try:
+        p = subprocess.run(cmd, shell=True, cwd=wt, capture_output=True, text=True, timeout=_LINT_TIMEOUT)
+    except subprocess.TimeoutExpired as exc:
+        raise store.MaestroError(f"lint_command timed out after {_LINT_TIMEOUT}s: {cmd}") from exc
+    except OSError as exc:
+        raise store.MaestroError(f"lint_command failed to run: {cmd}: {exc}") from exc
+    out = ((p.stdout or "") + (p.stderr or "")).strip()
+    if p.returncode in (126, 127):
+        raise store.MaestroError(
+            f"lint tool missing (rc={p.returncode}): {cmd}\nset `prime` so the worktree gets its "
+            f"tooling (e.g. a .venv); output: {out[:500]}")
+    if p.returncode != 0:
+        raise store.MaestroError(f"lint_command failed (rc={p.returncode}): {cmd}\n{out[:4000]}")
 
 
 def _worktree(cfg: Config, key: str) -> tuple[Path, repos_mod.RepoBinding]:
@@ -222,6 +247,7 @@ def open_pr(cfg: Config, key: str, *, title: str, body: str, stack: list[dict] |
     prefix, base = binding.branch_prefix, binding.base_branch or "main"
     branch, w = f"{prefix}{key}", str(wt)
     env = _gh_env(binding)
+    _lint_gate(binding, wt)
     if not stack:
         _must(["git", "-C", w, "push", "-q", "-u", "origin", branch], "git push")
         info = _adopt_or_create(binding, wt, env, head=branch, base=base, title=title, body=body)
@@ -274,6 +300,9 @@ def handoff(cfg: Config, key: str, *, summary: str | None = None, actor: str = "
     snap = snap_mod.load(cfg.home, key)
     if snap.pr_number is None:
         raise store.MaestroError(f"{key}: handoff: no PR is recorded yet -- run `maestro open-pr {key}` first")
+    if repos_mod.resolve(cfg, cfg.home, key).lint_command:
+        wt, binding = _worktree(cfg, key)
+        _lint_gate(binding, wt)
     to = _ROUTES[round_name][0 if snap.pr_draft is not False else 1]
     reason = f"{round_name} round done"
     text = " ".join((summary or "").split())

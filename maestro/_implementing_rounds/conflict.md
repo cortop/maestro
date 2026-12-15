@@ -6,6 +6,7 @@ implemented, you are here **only to resolve the conflict**: sync as above, run t
 as-is (the spec, and so their content hashes, didn't change) — do not re-implement the feature,
 re-run `verify-ac`, or route the ticket through `qa`.
 ```bash
+# if the brief's env.lint_command is set, run it in <WT> first and fix until it passes
 git -C <WT> push -q -u origin "<PREFIX>$KEY"
 maestro handoff "$KEY" --summary "<what you did, what you addressed or declined, and why>"
 ```

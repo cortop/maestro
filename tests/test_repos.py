@@ -167,7 +167,7 @@ def test_env_key_prints_resolved_binding(home, capsys):
                         "kind": "implementation",
                         # T-96 AC4: the resolved test-verification knobs a `test:`
                         # annotation's presence gate actually uses.
-                        "language": None, "test_command": None,
+                        "language": None, "test_command": None, "lint_command": None,
                         "allowed_paths": [], "qa_skill": None,
                         # T-132: no `gt` on PATH in this test -- resolves to "git".
                         "stack_tool": "git",

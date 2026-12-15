@@ -1807,6 +1807,7 @@ def _env_key_payload(cfg: Config, key: str) -> dict:
             # human/agent can see what the language guard is checking
             # against without reading config.toml directly.
             "language": binding.language, "test_command": binding.test_command,
+            "lint_command": binding.lint_command,
             "allowed_paths": binding.allowed_paths,
             "qa_skill": binding.qa_skill,
             "stack_tool": stack_tool}
