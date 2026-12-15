@@ -2316,8 +2316,10 @@ def _observe_ci(cfg: Config, key: str, status: dict, phase: Phase, *,
         # were about `snap.pr_number`. A non-stack ticket keeps the bare
         # pre-T-130 reason text (AC4).
         # T-315: failing tests all also failing on base: stay in awaiting-ci.
-        excuse = base_ci.excuse_reason(cfg, key, binding, status, vcs, repo_slug, env)
-        if excuse is not None:
+        # Only awaiting-ci is excused: `base_ci._release_green` releases from no other phase,
+        # so an excused in-review PR would stay red forever.
+        if phase == Phase.AWAITING_CI and base_ci.excuse_reason(
+                cfg, key, binding, status, vcs, repo_slug, env) is not None:
             return
         prefix = f"PR #{pr_number}: " if stack else ""
         reason = f"{prefix}CI failing: {', '.join(failing)}"

@@ -228,6 +228,19 @@ def test_excused_pr_routes_to_base_drift_once_base_is_green_at_a_newer_commit(cf
     assert "T-1" not in base_ci.load(cfg.home)["excused"]
 
 
+def test_in_review_pr_failing_only_base_failing_tests_is_not_excused(cfg, monkeypatch):
+    fake = FakeVCS()
+    fake.set_base("failing", "aaa111")
+    fake.logs["run-aaa111"] = BASE_LOG
+    fake.logs["pr-run"] = pytest_log("tests/test_a.py::test_one")
+    _setup(cfg, monkeypatch, fake)
+    _seed_pr(cfg, phase=Phase.IN_REVIEW)
+
+    disp.dispatch(cfg, DryRunSessions(), now=1000)
+    assert _phase(cfg) == "implementing"
+    assert "T-1" not in base_ci.load(cfg.home)["excused"]
+
+
 # --- AC6: knob off, failing gh -----------------------------------------------
 
 def test_knob_off_makes_no_base_ci_call(cfg, monkeypatch):
