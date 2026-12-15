@@ -89,6 +89,24 @@ ls ~/.maestro/maestro-dev/worktrees/   # per-ticket worktrees (always under the 
   itself is gated by your review, by construction.
 - Start with `max_concurrency = 4`; raise it in `config.toml` once you trust the loop.
 
+## Scheduled tasks and the weekly cleanup
+
+A `[[scheduled]]` task holds at most `max_open` open tickets (default 1; `0` = no cap). A due
+slot that meets the cap is skipped, not queued, so a late close never triggers a burst;
+`maestro schedule list` shows the cap and the keys holding it. A task's `acs` become the
+checkboxes of every ticket it mints. Enabling a task on the live board is a human step after
+merge: a reconciler never edits the live `config.toml`.
+
+```bash
+maestro schedule add weekly-cleanup \
+  --cron '0 6 * * 1' \
+  --title 'Weekly cleanup: shrink the codebase' \
+  --prompt 'Make the codebase smaller with the same behaviour. Start with config settings no board sets and the code paths only they reach, then duplicated helpers. dispatcher.py, ops.py, cli.py and tui/app.py are the most contended files.' \
+  --ac 'The diff is net-negative: more lines deleted than added, shown by git diff --shortstat against main' \
+  --ac 'The full suite is green: .venv/bin/python -m pytest -q' \
+  --ac 'No test is removed or weakened for behaviour that stays; only tests of deleted behaviour may go, each named in the PR body'
+```
+
 ## Multiple repos
 
 One `MAESTRO_HOME` can drive reconcilers across several repos: add a `[repos.<name>]` table

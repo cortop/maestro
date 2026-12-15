@@ -1344,6 +1344,32 @@ def _schedule_cursor_path(home: Path) -> Path:
     return home / "derived" / ".schedule_cursor.json"
 
 
+def schedule_holders(cfg: Config, name: str) -> list[str]:
+    """Keys of the open tickets minted by scheduled task *name*, plus a ``_new#<i>``
+    marker for each of its create requests still waiting in the ``_new`` inbox."""
+    home = cfg.home
+    holders: list[str] = []
+    for key in list_keys(home):
+        try:
+            if Phase(snap_mod.load(home, key).phase) in TERMINAL_PHASES:
+                continue
+        except ValueError:
+            continue
+        created = next((e for e in event_log.read(home, key)
+                        if e.get("type") == E.TICKET_CREATED), None)
+        if created and (created.get("payload") or {}).get("scheduled_by") == name:
+            holders.append(key)
+    for idx, entry in inbox.pending_new(home):
+        if (entry.get("args") or {}).get("scheduled_by") == name:
+            holders.append(f"_new#{idx}")
+    return holders
+
+
+def _max_open(task: dict) -> int:
+    v = task.get("max_open", 1)
+    return 1 if isinstance(v, bool) or not isinstance(v, int) or v < 0 else v
+
+
 def run_scheduled_tasks(cfg: Config, now: float) -> dict:
     """Config-declared recurring-trigger tick, mirroring ``sync_external_sources``:
     for each enabled+due ``[[scheduled]]`` task, mint one create-request into the
@@ -1363,6 +1389,7 @@ def run_scheduled_tasks(cfg: Config, now: float) -> dict:
     cursor_path = _schedule_cursor_path(home)
     cursor = store.read_json(cursor_path, {}) or {}
     fired: list[str] = []
+    skipped: list[str] = []
     for task in cfg.scheduled:
         if not task.get("enabled", True):
             continue
@@ -1372,6 +1399,8 @@ def run_scheduled_tasks(cfg: Config, now: float) -> dict:
         last = cursor.get(name, 0)
         if not schedule.is_due(task, last, now):
             continue
+        cap = _max_open(task)
+        skip = bool(cap) and len(schedule_holders(cfg, name)) >= cap
         args = {
             "intent": task["prompt"],
             "kind": task.get("kind", "implementation"),
@@ -1383,21 +1412,24 @@ def run_scheduled_tasks(cfg: Config, now: float) -> dict:
             val = task.get(opt_field)
             if val:
                 args[opt_field] = val
-        inbox.append_new(
-            home,
-            title=task.get("title") or name,
-            prefix=task.get("prefix"),
-            args=args,
-        )
+        if task.get("acs"):
+            args["acs"] = list(task["acs"])
+        if not skip:
+            inbox.append_new(
+                home,
+                title=task.get("title") or name,
+                prefix=task.get("prefix"),
+                args=args,
+            )
         if task.get("cron"):
             slot = schedule.cron_due_slot(task, last, now)
             cursor[name] = slot if slot is not None else now
         else:
             cursor[name] = schedule.advance_cursor(last, now, schedule.period(task))
-        fired.append(name)
-    if fired:
+        (skipped if skip else fired).append(name)
+    if fired or skipped:
         store.write_json(cursor_path, cursor)
-    return {"fired": fired}
+    return {"fired": fired, "skipped": skipped}
 
 
 def schedule_status(cfg: Config, now: float) -> list[dict]:
@@ -1410,7 +1442,12 @@ def schedule_status(cfg: Config, now: float) -> list[dict]:
         last = cursor.get(name, 0) or None
         enabled = task.get("enabled", True)
         has_cadence = bool(task.get("every") or task.get("cron"))
+        cap = _max_open(task)
+        holders = schedule_holders(cfg, name) if cap else []
         rows.append({
+            "max_open": cap,
+            "holding": holders if cap and len(holders) >= cap else [],
+            "acs": list(task.get("acs") or []),
             "name": name,
             "prompt": task.get("prompt"),
             "every": task.get("every"),
