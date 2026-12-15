@@ -168,6 +168,11 @@ class Config:
     worktree_timeout: int = 600
 
     # --- CI & review ---
+    # T-315: poll the repo's base branch CI (`base_ci.sync`): alarm and file one fix
+    # ticket per red episode, and keep a PR whose failing tests already fail on base
+    # in awaiting-ci. False (default) makes no base-branch CI call. Per-[repos.<name>]
+    # override wins, same precedence as `ci_auto_rerun`.
+    base_ci_watch: bool = False
     # MTO-2: when dispatcher.sync_worktrees finds an awaiting-ci/in-review ticket's
     # worktree behind its repo's base branch, which policy decides whether that drift
     # alone re-routes it to `implementing` (and so triggers a rebase + force-push,
@@ -1007,6 +1012,7 @@ KNOBS: tuple[Knob, ...] = (
     Knob("worktree_fetch_timeout", _int, per_repo=True),
     Knob("worktree_timeout", _int, per_repo=True),
     # --- CI & review ---
+    Knob("base_ci_watch", _bool, per_repo=True),
     Knob("base_drift_policy", _choice(_BASE_DRIFT_POLICIES), per_repo=True),
     Knob("ci_auto_rerun", _bool, per_repo=True),
     Knob("ci_failure_excerpt", _bool, per_repo=True),
@@ -1394,6 +1400,10 @@ worktree_timeout = 600           # `git worktree add`/adopt's own timeout (MTO-1
                                   # wins (T-90).
 
 # --- CI & review ---
+# base_ci_watch = true             # T-315: poll the base branch's CI; on red, alarm and file one
+                                  # fix ticket per episode, and keep a PR whose failing tests
+                                  # already fail on base in awaiting-ci. False (default) makes
+                                  # no base-branch CI call. Per-[repos.<name>] override wins.
 # base_drift_policy = "on_conflict" # "always" | "daily" | "on_conflict" -- whether a worktree
                                   # merely BEHIND its base branch (not GitHub-CONFLICTING) alone
                                   # re-routes an awaiting-ci/in-review ticket back to implementing
@@ -1686,6 +1696,8 @@ implementer = "claude_skill"
 # reconcile_allowed_tools = ["Bash(npm test:*)"]   # this repo's own git/gh/test --allowedTools
                                      # surface; unset inherits just the board-wide list (unioned,
                                      # never replaces it)
+# base_ci_watch = true               # T-315: this repo's override of [maestro] base_ci_watch --
+                                     # unset inherits the board-wide default.
 # base_drift_policy = "on_conflict" # this repo's base_drift_policy override -- default: unset,
                                      # inherits [maestro] base_drift_policy. e.g. a fast-moving
                                      # shared integration branch wants "on_conflict" even if the

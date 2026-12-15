@@ -90,6 +90,7 @@ class RepoBinding:
     # dispatcher.sync_worktrees, the sole reader. "always" | "daily" |
     # "on_conflict"; both values are validated at config.load (fail closed),
     # so by the time a RepoBinding exists this is always one of the three.
+    base_ci_watch: bool = False
     base_drift_policy: str = "on_conflict"
     # T-123: this repo's CI auto-rerun-once-per-head overrides, already
     # resolved against the board-wide [maestro] defaults -- see resolve(),

@@ -131,6 +131,16 @@ class VCS(Protocol):
         """
         ...
 
+    def branch_ci(self, branch: str, repo: str | None = None,
+                  env: dict | None = None) -> dict:
+        """T-315: the latest COMPLETED CI run on *branch*:
+        ``{"state": "passing"|"failing"|"unknown", "head_sha": str|None,
+        "run_id": str|None, "url": str|None}``. Only a completed run with a
+        success/failure conclusion counts; a pending, cancelled, skipped or
+        unreadable result is ``"unknown"`` and callers change nothing on it.
+        Never raises. ``env`` (GA-17): see ``pr_status``."""
+        ...
+
     def reply_to_review_comment(self, pr_number: int, comment_id: str, body: str,
                                 repo: str | None = None, env: dict | None = None) -> dict:
         """T-128: reply to an INLINE review-thread comment (the numeric id
@@ -236,6 +246,9 @@ class NullVCS:
     def failed_log_tail(self, run_id: str, max_bytes: int = 2048, repo: str | None = None,
                         env: dict | None = None) -> str:
         return ""
+    def branch_ci(self, branch: str, repo: str | None = None,
+                  env: dict | None = None) -> dict:
+        return {"state": "unknown", "head_sha": None, "run_id": None, "url": None}
     def reply_to_review_comment(self, pr_number: int, comment_id: str, body: str,
                                 repo: str | None = None, env: dict | None = None) -> dict:
         return {"ok": False, "error": "unknown"}
