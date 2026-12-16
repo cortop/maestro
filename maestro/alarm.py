@@ -21,7 +21,7 @@ does not spam a subprocess call every single sweep while the command stays broke
 and once the command is fixed the human simply keeps missing nothing further (the
 NEXT genuinely new episode still fires normally).
 
-Four conditions, each deduped independently in ``derived/.alarm.json`` so a 60s
+Each condition below is deduped independently in ``derived/.alarm.json`` so a 60s
 level-triggered sweep doesn't re-fire every tick:
 
 - ``brake``: the runaway auto-brake (``dispatcher._maybe_trip_runaway_brake``) armed
@@ -50,6 +50,8 @@ level-triggered sweep doesn't re-fire every tick:
   (report-only, see that check's own docstring) -- there is nothing for the caller to
   precompute. Its own probe is already behind a primary signal, so calling it every
   sweep costs nothing extra on a healthy board.
+- ``base_ci:<repo>``: ``base_ci.red_reasons`` reports the repo's base-branch CI red
+  (T-315) -- edge-triggered plus cooldown, one entry per repo.
 
 This module changes no gate behavior -- it only reads state GA-5/GA-8/GA-11/health
 already compute and pushes a notification. ``derived/.alarm.json`` is disposable,
@@ -64,7 +66,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-from . import notify, spend as spend_mod, store
+from . import base_ci, notify, spend as spend_mod, store
 from .config import Config
 
 _FLEET_KEY = "fleet"  # KEY passed to notify_command/webhook -- these conditions are
@@ -220,6 +222,14 @@ def check(cfg: Config, now: float, health_mod, *,
         state.get("provider_availability", {}), provider["status"] != "ok",
         now, cfg.alarm_cooldown_s)
     note("provider_availability", provider_fire, provider_entry, provider["detail"])
+
+    # T-315: one condition per repo whose base-branch CI is red; a repo no longer red (or no
+    # longer watched) clears, so its next red episode fires afresh.
+    red = base_ci.red_reasons(home)
+    for name in sorted(set(red) | {k.split(":", 1)[1] for k in state if k.startswith("base_ci:")}):
+        cond = f"base_ci:{name}"
+        fire, entry = _edge_or_cooldown(state.get(cond, {}), name in red, now, cfg.alarm_cooldown_s)
+        note(cond, fire, entry, red.get(name, ""))
 
     if changed:
         store.write_json(_state_path(home), state)  # persisted BEFORE firing -- see docstring

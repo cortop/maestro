@@ -88,6 +88,7 @@ def test_repo_override_unset_inherits_board_wide_value(home, key):
 
 _OVERRIDE_SAMPLES = {
     "allowed_paths": ["src/**"],
+    "base_ci_watch": True,
     "base_drift_policy": "on_conflict",
     "ci_auto_rerun": True,
     "ci_failure_excerpt": True,

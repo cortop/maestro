@@ -32,6 +32,7 @@ from typing import Iterable
 from typing import NamedTuple
 
 from . import alarm
+from . import base_ci
 from . import claims
 from . import config as config_mod
 from . import credentials
@@ -1774,6 +1775,11 @@ def sync_worktrees(cfg: Config, now: float | None = None) -> dict:
                 # discarded the per-repo override this whole mechanism exists
                 # to honor.
                 policy = key_bindings[key].base_drift_policy
+                if key in base_ci.load(home)["excused"]:
+                    # T-315: held in awaiting-ci until base CI is green; base_ci.sync releases it.
+                    skipped_by_policy.append(key)
+                    skip_reasons[key] = "policy"
+                    continue
                 if policy == "on_conflict":
                     skipped_by_policy.append(key)
                     skip_reasons[key] = "policy"
@@ -1879,6 +1885,23 @@ def run_archive_tick(cfg: Config, now: float) -> dict:
 
     archived = ops.archive_done(cfg, after=cfg.archive_after, now=now)
     return {"archived": archived}
+
+
+def sync_base_ci(cfg: Config, now: float) -> dict:
+    """T-315: poll the base-branch CI of every repo with ``base_ci_watch`` on (see
+    ``base_ci.sync``). Makes no provider call at all when none is watched."""
+    if cfg.providers.get("vcs", "none") in (None, "", "none") or not base_ci._watched(cfg):
+        return {"polled": []}
+    from . import providers  # lazy: avoid a hard import-time dependency
+    credential_cache: dict = {}
+
+    def credential_for(binding):
+        cred = resolve_credential(binding, credential_cache)
+        if not cred.ok:
+            raise store.MaestroError(f"{binding.name}: gh credential unavailable")
+        return cred.env
+
+    return base_ci.sync(cfg, now, vcs=providers.get_vcs(cfg), credential_for=credential_for)
 
 
 def _vcs_cursor_path(home: Path) -> Path:
@@ -2292,6 +2315,12 @@ def _observe_ci(cfg: Config, key: str, status: dict, phase: Phase, *,
         # flight, so a failure on a non-tracked entry doesn't read as if it
         # were about `snap.pr_number`. A non-stack ticket keeps the bare
         # pre-T-130 reason text (AC4).
+        # T-315: failing tests all also failing on base: stay in awaiting-ci.
+        # Only awaiting-ci is excused: `base_ci._release_green` releases from no other phase,
+        # so an excused in-review PR would stay red forever.
+        if phase == Phase.AWAITING_CI and base_ci.excuse_reason(
+                cfg, key, binding, status, vcs, repo_slug, env) is not None:
+            return
         prefix = f"PR #{pr_number}: " if stack else ""
         reason = f"{prefix}CI failing: {', '.join(failing)}"
         if failure_excerpt:
@@ -4078,6 +4107,8 @@ def _run_sweep_hooks(sweep: _Sweep, sessions: SessionManager, filter_keys: froze
     drift = _run_hook("sync_worktrees", hook_errors, sync_worktrees, cfg, now, default={}) or {}
     out.drift_skipped = drift.get("skipped_by_policy", [])
     out.drift_skip_reasons = drift.get("skip_reasons", {})
+    # T-315: before sync_vcs, so a PR polled this sweep is judged against this sweep's base CI.
+    _run_hook("sync_base_ci", hook_errors, sync_base_ci, cfg, now, default={})
     vcs = _run_hook("sync_vcs", hook_errors, sync_vcs, cfg, now, default={}) or {}
     out.worktree_removal_errors = vcs.get("worktree_removal_errors", {})
     # T-132: folds any gt-managed stack restack `sync_vcs`'s own `check_merged`
@@ -4306,6 +4337,9 @@ def _fold_and_gate(sweep: _Sweep, key: str, active: set[str]):
     res = due_check(home, key, snap, now, sweep.cfg)
     if not res.due:
         decisions[key] = {"outcome": "not_due", "reason": res.reason}
+        excused = base_ci.excused_note(home, key)
+        if excused:
+            decisions[key]["reason"] = f"{res.reason}; {excused}"
         return None
     # T-80: park a spec with no acceptance criteria before it reaches any spawn
     # gate -- unless a human answer is pending, which must reach a reconciler.
