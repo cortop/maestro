@@ -254,3 +254,44 @@ def test_real_sweep_unreachable_verdict_spends_no_ledger_slot_and_spawns_nothing
 
     attempts = store.read_json(disp._spawn_attempts_path(home), {})
     assert "T-1" not in attempts
+
+
+# --- check_api_keys: run each `!command` apiKey the way pi does at spawn time --
+
+def _models_json(agent_dir, **api_keys):
+    import json
+    agent_dir.mkdir(parents=True, exist_ok=True)
+    providers = {name: {"apiKey": key, "models": [{"id": "m"}]} for name, key in api_keys.items()}
+    (agent_dir / "models.json").write_text(json.dumps({"providers": providers}), encoding="utf-8")
+    return agent_dir
+
+
+def test_check_api_keys_ok_when_the_command_prints_a_key(tmp_path):
+    agent_dir = _models_json(tmp_path / ".pi-agent", gw="!echo tok")
+    assert pi_mod.check_api_keys(agent_dir) is None
+
+
+def test_check_api_keys_names_the_provider_and_stderr_when_the_command_fails(tmp_path):
+    agent_dir = _models_json(tmp_path / ".pi-agent", gw="!echo 'no VPN' >&2; exit 1")
+    reason = pi_mod.check_api_keys(agent_dir)
+    assert "'gw'" in reason and "exited 1" in reason and "no VPN" in reason
+
+
+def test_check_api_keys_fails_when_the_command_prints_nothing(tmp_path):
+    agent_dir = _models_json(tmp_path / ".pi-agent", gw="!true")
+    assert "no key" in pi_mod.check_api_keys(agent_dir)
+
+
+def test_check_api_keys_skips_literal_keys(tmp_path):
+    agent_dir = _models_json(tmp_path / ".pi-agent", gw="sk-literal", env="$SOME_VAR")
+    assert pi_mod.check_api_keys(agent_dir) is None
+
+
+def test_check_api_keys_timeout_never_raises(tmp_path):
+    agent_dir = _models_json(tmp_path / ".pi-agent", gw="!slow")
+    run = _fake_run(raise_exc=subprocess.TimeoutExpired(cmd="slow", timeout=90.0))
+    assert "timed out" in pi_mod.check_api_keys(agent_dir, run=run)
+
+
+def test_check_api_keys_without_models_json_is_not_a_failure(tmp_path):
+    assert pi_mod.check_api_keys(tmp_path / "missing") is None

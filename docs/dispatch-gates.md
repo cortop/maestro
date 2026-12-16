@@ -51,6 +51,7 @@ Every `decisions[key]["outcome"]` a sweep can assign -- via either `decisions[ke
 | `runner_disabled` | `dispatcher._runner_admits` |
 | `runner_binary_missing` | `dispatcher._runner_admits` |
 | `runner_daemon_unreachable` | `dispatcher._runner_admits` |
+| `runner_credential_unavailable` | `dispatcher._runner_admits` |
 | `runner_model_unavailable` | `dispatcher._runner_admits` |
 | `runner_capped` | `dispatcher._runner_admits` |
 | `attempts_exhausted` | `dispatcher._spawn_due` |

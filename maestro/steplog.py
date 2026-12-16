@@ -658,6 +658,7 @@ _ERROR_TEXT_RULES = (
     ("unauthorized", "error:auth"),
     ("authentication", "error:auth"),
     ("invalid api key", "error:auth"),
+    ("auth failed", "error:auth"),  # pi: "API key auth failed for provider ..."
     ("overloaded", "error:server"),
     ("internal server error", "error:server"),
 )

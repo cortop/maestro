@@ -139,6 +139,33 @@ def test_repo_preflight_real_conflict_hunk_blocks(home, tmp_path):
     assert any("conflicted.txt" in b for b in verdict["blockers"])
 
 
+_HUNK = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n"
+
+
+def test_repo_preflight_hunk_identical_to_upstream_does_not_block(home, tmp_path):
+    """A merge-tool fixture the remote ships (both markers, on purpose) is not
+    a local conflict and must not block the repo."""
+    _origin, repo = _make_origin_and_repo(tmp_path)
+    _commit(repo, "fixture.txtar", _HUNK, "merge fixture")
+    _git("push", "-q", "origin", "main", cwd=repo)
+    cfg = Config(home=home, repo_path=str(repo))
+    assert disp.repo_preflight(cfg) == {"ok": True, "blockers": []}
+
+
+@pytest.mark.parametrize("pushed", [False, True])
+def test_repo_preflight_hunk_differing_from_upstream_blocks(home, tmp_path, pushed):
+    """Unpushed commit, or a pushed fixture edited locally: still a local hunk."""
+    _origin, repo = _make_origin_and_repo(tmp_path)
+    _commit(repo, "fixture.txtar", _HUNK, "merge fixture")
+    if pushed:
+        _git("push", "-q", "origin", "main", cwd=repo)
+        (repo / "fixture.txtar").write_text(_HUNK + "local edit\n")
+    cfg = Config(home=home, repo_path=str(repo))
+    verdict = disp.repo_preflight(cfg)
+    assert verdict["ok"] is False
+    assert any("fixture.txtar" in b for b in verdict["blockers"])
+
+
 # --- AC3: a real dispatch() sweep skips the spawn step only -----------------
 
 def test_dispatch_blocks_spawn_when_repo_conflicted_then_spawns_once_repaired(home, tmp_path):
