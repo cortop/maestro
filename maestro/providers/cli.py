@@ -86,6 +86,16 @@ def _failing_rollup_checks(checks: list[dict]) -> list[dict]:
             and not (_check_conclusion(c) == "CANCELLED" and _check_name(c) in succeeded)]
 
 
+def _run_ids(checks: list[dict]) -> list[str]:
+    """T-315: the distinct GitHub Actions run ids behind *checks*, in order."""
+    out: list[str] = []
+    for c in checks:
+        m = _RUN_ID_RE.search(c.get("detailsUrl") or "")
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
 def classify_gh_failure(rc: int, stdout: str, stderr: str) -> str:
     """Classify a failed `gh` invocation into "auth" | "not_found" | "transient"
     | "unknown", from stderr TEXT -- real `gh` exits 1 for auth failures,
@@ -233,6 +243,7 @@ class GitHubCliVCS:
             "head_sha": data.get("headRefOid"),
             "ci_state": ci_state,
             "failing_checks": failing,
+            "failing_run_ids": _run_ids(_failing_rollup_checks(checks)),
             "draft": bool(data.get("isDraft", False)),
         }
 
@@ -410,6 +421,34 @@ class GitHubCliVCS:
             return ""
         data = out.encode("utf-8", errors="replace")
         return data[-max_bytes:].decode("utf-8", errors="replace")
+
+    def branch_ci(self, branch: str, repo: str | None = None,
+                  env: dict | None = None) -> dict:
+        unknown = {"state": "unknown", "head_sha": None, "run_id": None, "url": None}
+        repo = repo or (self.repos[0] if self.repos else None)
+        cmd = ["gh", "run", "list", "--branch", branch, "--limit", "20", "--json",
+               "databaseId,headSha,status,conclusion,url,event"]
+        if repo:
+            cmd += ["--repo", repo]
+        rc, out, _ = _run(cmd, env=env)
+        if rc != 0 or not out.strip():
+            return unknown
+        try:
+            runs = json.loads(out)
+        except ValueError:
+            return unknown
+        if not isinstance(runs, list):
+            return unknown
+        for run in runs:  # newest first
+            if not isinstance(run, dict) or (run.get("status") or "").lower() != "completed":
+                continue
+            conclusion = (run.get("conclusion") or "").lower()
+            state = {"success": "passing", "failure": "failing",
+                     "timed_out": "failing"}.get(conclusion, "unknown")
+            return {"state": state, "head_sha": run.get("headSha"),
+                    "run_id": str(run["databaseId"]) if run.get("databaseId") else None,
+                    "url": run.get("url")}
+        return unknown
 
     def reply_to_review_comment(self, pr_number: int, comment_id: str, body: str,
                                 repo: str | None = None, env: dict | None = None) -> dict:

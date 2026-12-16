@@ -90,6 +90,7 @@ Guards and budgets:
 - `ratelimit.py` — account-wide spawn gate from `rate_limit_event`s.
 - `claude_guard.py` — installs/verifies the `--settings` file wiring the PreToolUse guard into every claude spawn.
 - `gc_worktrees.py` — `maestro gc-worktrees`: list/remove worktrees of finished tickets.
+- `base_ci.py` — base-branch CI watch (`base_ci_watch`): red-episode alarm and fix ticket, excuses PRs failing only base-failing tests.
 - `backup.py` — tarball snapshots/restore. `credentials.py` — per-repo `gh` credentials.
 - `runner_permissions.py` / `pi_guard.py` — destructive-command guard for non-Claude runners.
 

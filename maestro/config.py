@@ -168,6 +168,11 @@ class Config:
     worktree_timeout: int = 600
 
     # --- CI & review ---
+    # T-315: poll the repo's base branch CI (`base_ci.sync`): alarm and file one fix
+    # ticket per red episode, and keep a PR whose failing tests already fail on base
+    # in awaiting-ci. False (default) makes no base-branch CI call. Per-[repos.<name>]
+    # override wins, same precedence as `ci_auto_rerun`.
+    base_ci_watch: bool = False
     # MTO-2: when dispatcher.sync_worktrees finds an awaiting-ci/in-review ticket's
     # worktree behind its repo's base branch, which policy decides whether that drift
     # alone re-routes it to `implementing` (and so triggers a rebase + force-push,
@@ -207,6 +212,9 @@ class Config:
     # this window is trusted as the rerun's real, final outcome and routes to
     # `implementing`. Same precedence as `ci_auto_rerun`.
     ci_rerun_grace: int = 900
+    # T-314: shell command `pr_flow.open_pr`/`handoff` run in the worktree and refuse on
+    # failure. None runs nothing. Same precedence as `ci_auto_rerun`.
+    lint_command: str | None = None
     # T-126: lines changed (additions + deletions vs base) above which the
     # `implementing` skill stops before `gh pr create` (or before pushing
     # further commits to an already-open PR) and proposes a stack of smaller
@@ -1007,10 +1015,12 @@ KNOBS: tuple[Knob, ...] = (
     Knob("worktree_fetch_timeout", _int, per_repo=True),
     Knob("worktree_timeout", _int, per_repo=True),
     # --- CI & review ---
+    Knob("base_ci_watch", _bool, per_repo=True),
     Knob("base_drift_policy", _choice(_BASE_DRIFT_POLICIES), per_repo=True),
     Knob("ci_auto_rerun", _bool, per_repo=True),
     Knob("ci_failure_excerpt", _bool, per_repo=True),
     Knob("ci_rerun_grace", _int, per_repo=True),
+    Knob("lint_command", _opt_str, per_repo=True),
     Knob("pr_split_threshold", _nonneg_int, per_repo=True),
     Knob("review_noise_authors", _string_list),
     Knob("review_noise_patterns", _review_noise_patterns),
@@ -1394,6 +1404,10 @@ worktree_timeout = 600           # `git worktree add`/adopt's own timeout (MTO-1
                                   # wins (T-90).
 
 # --- CI & review ---
+# base_ci_watch = true             # T-315: poll the base branch's CI; on red, alarm and file one
+                                  # fix ticket per episode, and keep a PR whose failing tests
+                                  # already fail on base in awaiting-ci. False (default) makes
+                                  # no base-branch CI call. Per-[repos.<name>] override wins.
 # base_drift_policy = "on_conflict" # "always" | "daily" | "on_conflict" -- whether a worktree
                                   # merely BEHIND its base branch (not GitHub-CONFLICTING) alone
                                   # re-routes an awaiting-ci/in-review ticket back to implementing
@@ -1419,6 +1433,9 @@ worktree_timeout = 600           # `git worktree add`/adopt's own timeout (MTO-1
                                   # bridging the gap before GitHub's rollup reflects the
                                   # rerun -- past this window a still-failing poll is
                                   # trusted as the rerun's real outcome and routes.
+# lint_command = ".venv/bin/python -m ruff check maestro tests"  # T-314: `maestro open-pr` and
+                                  # `maestro handoff` refuse, printing its output, until it exits 0.
+                                  # Unset runs nothing. Per-[repos.<name>] override wins.
 # pr_split_threshold = 800        # T-126: lines changed (additions + deletions vs base) above
                                   # which `implementing` proposes a stack of smaller PRs
                                   # (`maestro ask`) instead of opening/growing one big one. 0
@@ -1686,6 +1703,8 @@ implementer = "claude_skill"
 # reconcile_allowed_tools = ["Bash(npm test:*)"]   # this repo's own git/gh/test --allowedTools
                                      # surface; unset inherits just the board-wide list (unioned,
                                      # never replaces it)
+# base_ci_watch = true               # T-315: this repo's override of [maestro] base_ci_watch --
+                                     # unset inherits the board-wide default.
 # base_drift_policy = "on_conflict" # this repo's base_drift_policy override -- default: unset,
                                      # inherits [maestro] base_drift_policy. e.g. a fast-moving
                                      # shared integration branch wants "on_conflict" even if the
@@ -1769,6 +1788,8 @@ implementer = "claude_skill"
 # ci_failure_excerpt = true          # T-123: this repo's override of [maestro]
                                      # ci_failure_excerpt above -- unset inherits the
                                      # board-wide default.
+# lint_command = "ruff check ."      # T-314: this repo's override of [maestro] lint_command
+                                     # above -- unset inherits the board-wide default.
 # runner = "opencode"               # this repo's default runner -- a spec `runner:` line wins,
                                      # unset inherits [maestro] runner.
 # runner_model = "qwen3-coder:30b"   # ditto, for [maestro] runner_model (falls through

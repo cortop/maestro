@@ -88,12 +88,14 @@ def test_repo_override_unset_inherits_board_wide_value(home, key):
 
 _OVERRIDE_SAMPLES = {
     "allowed_paths": ["src/**"],
+    "base_ci_watch": True,
     "base_drift_policy": "on_conflict",
     "ci_auto_rerun": True,
     "ci_failure_excerpt": True,
     "ci_rerun_grace": 7,
     "file_hints": True,
     "language": "go",
+    "lint_command": "ruff check .",
     "post_qa_skill": "/polish",
     "post_qa_skill_runner": "pi",
     "post_qa_skill_runner_model": "m",

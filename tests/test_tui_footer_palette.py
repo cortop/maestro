@@ -86,12 +86,25 @@ def test_palette_leads_with_selected_ticket_actions(home):
 
     async def body(app, pilot):
         await pilot.press("ctrl+p")
-        for _ in range(100):
-            await pilot.pause(0.05)
-            if any("D-1:" in p for p in _labels(app)):
+        lead = ("Spec (", "Hold (", "Logs (", "Answer (")
+
+        def loaded() -> bool:
+            # The option list fills asynchronously: wait for every label asserted below.
+            try:
+                labels = _labels(app)
+            except Exception:  # noqa: BLE001 - the palette list is not mounted yet
+                return False
+            return (any("D-1:" in p for p in labels)
+                    and sum(l.startswith(lead) for l in labels) == 4
+                    and any(l.startswith("Refresh (") for l in labels))
+
+        for _ in range(200):
+            if loaded():
                 break
+            await pilot.pause(0.05)
+        assert loaded(), "palette options never finished loading"
         labels = _labels(app)
-        first = [i for i, l in enumerate(labels) if l.startswith(("Spec (", "Hold (", "Logs (", "Answer ("))]
+        first = [i for i, l in enumerate(labels) if l.startswith(lead)]
         other = labels.index(next(l for l in labels if l.startswith("Refresh (")))
         assert len(first) == 4 and max(first) < other, labels
         from textual.command import CommandList
