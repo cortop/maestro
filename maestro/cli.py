@@ -1350,6 +1350,17 @@ def cmd_rl_evolve(args) -> int:
     return 1 if summary["stopped_by"] in evolve.FAILED_STOPS else 0
 
 
+def cmd_rl_qa_calibrate(args) -> int:
+    """Run QA on seeded-fault and clean cases under hard caps; non-zero when rate-limited."""
+    from .rl import qa_calibrate
+    summary = qa_calibrate.run(_cfg(args), args.manifest, max_usd=args.max_usd,
+                               max_rollouts=args.max_rollouts, model=args.model,
+                               seed=args.seed, run_dir=args.run_dir, repo=args.repo,
+                               max_steps=args.max_steps, timeout=args.timeout)
+    _print(summary)
+    return 1 if summary["stopped_by"] == "rate-limit" else 0
+
+
 def cmd_replay(args) -> int:
     """Build a fresh home holding one ticket as it stood at an event seq; with `--run`,
     run one reconciler step in it and print the episode record (a list when K > 1)."""
@@ -1996,6 +2007,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--repo", default=None, help="repo the manifest was built from (default: the default binding)")
     sp.add_argument("--max-steps", type=int, default=20, help="reconcile steps per episode (default 20)")
     sp.add_argument("--timeout", type=float, default=3600.0, help="seconds per episode or proposal (default 3600)")
+
+    sp = rl_sub.add_parser("qa-calibrate", help="measure whether QA fails a diff with a seeded fault and passes the same diff untouched")
+    sp.set_defaults(func=cmd_rl_qa_calibrate)
+    sp.add_argument("manifest", help="manifest written by `rl tasks build`")
+    sp.add_argument("--max-usd", type=float, required=True, help="cap on the run directory's session cost")
+    sp.add_argument("--max-rollouts", type=int, required=True, help="cap on the run directory's episodes")
+    sp.add_argument("--model", default=None, help="QA model (default: the config's reconcile_model)")
+    sp.add_argument("--seed", type=int, default=0, help="seed choosing the hunk to drop (default 0)")
+    sp.add_argument("--run-dir", default=None,
+                    help="ledger and episode homes; re-running resumes (default: <manifest>.qa.run)")
+    sp.add_argument("--repo", default=None, help="repo the manifest was built from (default: the default binding)")
+    sp.add_argument("--max-steps", type=int, default=5, help="QA steps per episode (default 5)")
+    sp.add_argument("--timeout", type=float, default=3600.0, help="seconds per episode (default 3600)")
 
     sp = add("replay", cmd_replay, "[human] build a fresh home holding one ticket as it stood at an event seq")
     sp.add_argument("key")
