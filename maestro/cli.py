@@ -799,7 +799,7 @@ def cmd_ratelimit(args) -> int:
 
 _SCHEDULE_TASK_FLAGS = ("prompt", "every", "cron", "tz", "kind", "priority",
                         "prefix", "title", "repo", "model", "effort", "notes",
-                        "depends_on", "runner", "runner_model", "enabled")
+                        "depends_on", "runner", "runner_model", "enabled", "max_open", "acs")
 
 
 def cmd_schedule(args) -> int:
@@ -828,7 +828,7 @@ def cmd_schedule(args) -> int:
                     "priority": args.priority if args.priority is not None else 3,
                     "enabled": args.enabled if args.enabled is not None else True}
             for field in ("prefix", "title", "repo", "model", "effort", "notes", "depends_on",
-                          "runner", "runner_model"):
+                          "runner", "runner_model", "max_open", "acs"):
                 task[field] = getattr(args, field)
             result = ops.schedule_add(cfg, task)
         elif args.action == "edit":
@@ -2085,6 +2085,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--runner", default=None, help="non-default runner for the minted ticket")
     sp.add_argument("--runner-model", dest="runner_model", default=None,
                     help="model override passed to --runner")
+    sp.add_argument("--max-open", dest="max_open", type=int, default=None, metavar="N",
+                    help="add/edit: open tickets this task may hold (default 1; 0 = no cap); "
+                         "a due slot at the cap is skipped")
+    sp.add_argument("--ac", dest="acs", action="append", default=None, metavar="TEXT",
+                    help="add/edit: an acceptance criterion for every minted ticket (repeatable)")
     sp.add_argument("--enabled", dest="enabled", action="store_true", default=None)
     sp.add_argument("--disabled", dest="enabled", action="store_false", default=None)
 

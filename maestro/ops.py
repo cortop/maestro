@@ -3225,6 +3225,16 @@ def _validate_cadence(task: dict, verb: str) -> None:
             raise store.MaestroError(f"schedule {verb}: {e}") from e
 
 
+def _validate_max_open(task: dict, verb: str) -> None:
+    """`max_open`, when set, is a non-negative integer (0 = no cap)."""
+    v = task.get("max_open")
+    if v is None:
+        return
+    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        raise store.MaestroError(
+            f"schedule {verb}: 'max_open' must be a non-negative integer (0 = no cap)")
+
+
 def schedule_add(cfg: Config, task: dict) -> dict:
     """Append a new `[[scheduled]]` task and rewrite config.toml.
 
@@ -3240,6 +3250,7 @@ def schedule_add(cfg: Config, task: dict) -> dict:
     if not task.get("prompt"):
         raise store.MaestroError("schedule add: 'prompt' is required")
     _validate_cadence(task, "add")
+    _validate_max_open(task, "add")
     tasks = list(cfg.scheduled)
     if _find_scheduled(tasks, name) >= 0:
         raise store.MaestroError(f"schedule add: a task named {name!r} already exists")
@@ -3266,6 +3277,7 @@ def schedule_edit(cfg: Config, name: str, updates: dict) -> dict:
     if not new_name:
         raise store.MaestroError("schedule edit: 'name' cannot be blank")
     _validate_cadence(merged, "edit")
+    _validate_max_open(merged, "edit")
     for i, t in enumerate(tasks):
         if i != idx and t.get("name") == new_name:
             raise store.MaestroError(f"schedule edit: a task named {new_name!r} already exists")

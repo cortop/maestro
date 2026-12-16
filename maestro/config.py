@@ -1990,6 +1990,8 @@ implementer = "claude_skill"
 # depends_on = ["T-1"]             # optional; passed through to the minted ticket's dependsOn
 # runner = "opencode"              # optional; passed through to the minted ticket's runner
 # runner_model = "qwen3-coder:30b" # optional; passed through with `runner`
+# max_open = 1                     # open tickets this task may hold; a due slot at the cap is skipped (0 = no cap)
+# acs = ["Suite green"]            # optional; acceptance criteria written into each minted spec
 """
 
 # Field order used when serializing a task back to config.toml (see write_scheduled).
@@ -1998,7 +2000,7 @@ implementer = "claude_skill"
 # `cron`/`tz` (GA-19) round-trip too but are NOT mint fields -- they configure the
 # cadence itself, so they live in the base tuple, not OPTIONAL_MINT_FIELDS.
 _SCHEDULED_FIELDS = ("name", "prompt", "every", "cron", "tz", "kind",
-                     "priority", "prefix", "enabled", "title") + schedule.OPTIONAL_MINT_FIELDS
+                     "priority", "prefix", "enabled", "title", "max_open", "acs") + schedule.OPTIONAL_MINT_FIELDS
 # Matches a `[[scheduled]]` header plus ONLY its immediately-following contiguous
 # `key = value` lines -- never blank lines, comments, or another table header.
 # `_serialize_task` never emits a blank line or comment inside one task's block,
@@ -2026,6 +2028,7 @@ def _toml_scalar(v) -> str | None:
             return None
         return "[" + ", ".join(_toml_scalar(x) for x in v) + "]"
     s = str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    s = s.replace("\r", "\\r").replace("\t", "\\t")
     return f'"{s}"'
 
 

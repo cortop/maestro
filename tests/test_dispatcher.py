@@ -1007,7 +1007,7 @@ def _sched_cfg(cfg, **overrides):
     task = {
         "name": "digest", "prompt": "Summarize things", "every": "1h",
         "kind": "implementation", "priority": 3, "prefix": "S",
-        "enabled": True,
+        "enabled": True, "max_open": 0,  # T-317: these tests cover cadence, not the cap
     }
     task.update(overrides)
     cfg.scheduled = [task]
@@ -1167,6 +1167,7 @@ def test_schedule_status_reports_cadence_and_cursor(home, cfg):
     disp.run_scheduled_tasks(cfg, now)
     rows = disp.schedule_status(cfg, now + 10)
     assert rows == [{
+        "max_open": 0, "holding": [], "acs": [],
         "name": "digest", "prompt": "Summarize things", "every": "1h",
         "cron": None, "tz": "UTC",
         "kind": "implementation", "priority": 3,
@@ -1188,7 +1189,7 @@ def _cron_sched_cfg(cfg, **overrides):
     task = {
         "name": "digest", "prompt": "Summarize things", "cron": "0 2 * * *",
         "tz": "UTC", "kind": "implementation", "priority": 3,
-        "prefix": "S", "enabled": True,
+        "prefix": "S", "enabled": True, "max_open": 0,  # T-317: cadence, not the cap
     }
     task.update(overrides)
     cfg.scheduled = [task]
