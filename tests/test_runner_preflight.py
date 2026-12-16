@@ -109,6 +109,24 @@ def test_daemon_unreachable_never_spawns_the_key_under_claude(home, cfg, monkeyp
     assert "BAD-1" not in {s[0] for s in sessions.spawned}
 
 
+def test_credential_unavailable_skips_no_event_no_attempts_sibling_still_spawns(home, cfg, monkeypatch):
+    _register(monkeypatch, RUNNER)
+    _enable(cfg, RUNNER)
+    _seed(home, "BAD-1", phase=Phase.IMPLEMENTING, runner=RUNNER, runner_model="a:1b")
+    _seed(home, "OK-1", phase=Phase.READY)
+    probe = _counting_probe({"binary_ok": True, "models": [{"model": "a:1b"}], "daemon_reason": None,
+                             "credential_reason": "provider 'gw' apiKey command exited 1"})
+
+    report = disp.dispatch(cfg, DryRunSessions(), now=1000, runner_probe=probe)
+
+    assert "BAD-1" not in report.spawned
+    assert "OK-1" in report.spawned
+    assert len(event_log.read(home, "BAD-1")) == 2  # just the seeded events
+    attempts = store.read_json(home / "derived" / ".spawn_attempts.json", {}) or {}
+    assert "BAD-1" not in attempts
+    assert "apiKey command exited 1" in report.runner_blockers[RUNNER]
+
+
 # --- "probe once per sweep, cached -- never per key" (spec Notes) -----------
 
 def test_two_keys_sharing_a_runner_probe_it_once_not_twice(home, cfg, monkeypatch):

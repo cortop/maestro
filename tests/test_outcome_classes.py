@@ -55,6 +55,9 @@ def test_outcome_class_vocabulary():
     assert steplog.outcome_class(
         {"outcome": "error", "result": {"stopReason": "error", "result": "ETIMEDOUT"}}
     ) == "error:timeout"
+    assert steplog.outcome_class(err(
+        'API key auth failed for provider gw: Failed to resolve API key for provider "gw"'
+    )) == "error:auth"
     assert steplog.outcome_class(err("something odd")) == "error:unclassified"
     assert steplog.outcome_class({"outcome": "error", "result": None}) == "error:unclassified"
     assert steplog.outcome_class({"outcome": "weird"}) == "error:unclassified"

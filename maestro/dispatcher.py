@@ -1482,7 +1482,8 @@ def _probe_repo_path(repo: str) -> dict:
     the sentinel files git leaves under the git dir; (b) unmerged index
     entries; (c) a tracked file carrying a REAL conflict hunk (both markers —
     a file that only quotes one, e.g. this feature's own tests/docs, must not
-    block; see T-19 spec Notes on why ``--all-match`` is load-bearing).
+    block; see T-19 spec Notes on why ``--all-match`` is load-bearing), unless
+    the file is identical to the branch's upstream (a fixture the remote ships).
 
     Fails OPEN — returns ``ok=True`` — on anything that makes the probe itself
     unusable (git missing, unborn HEAD, a hung subprocess): a flaky check that
@@ -1524,8 +1525,18 @@ def _probe_repo_path(repo: str) -> dict:
         # carries both.
         grep_res = _run(["grep", "-I", "-l", "--all-match",
                          "-e", "^<<<<<<< ", "-e", "^>>>>>>> ", "--", "."])
+        paths = []
         if grep_res is not None and grep_res.returncode == 0 and grep_res.stdout.strip():
             paths = grep_res.stdout.strip().splitlines()
+        # A file byte-identical to the upstream branch shipped from the remote
+        # (e.g. a merge-tool fixture), so it can't be a local conflict.
+        upstream = _run(["rev-parse", "--verify", "-q", "@{upstream}"]) if paths else None
+        if upstream is not None and upstream.returncode == 0 and upstream.stdout.strip():
+            differing = _run(["diff", "--name-only", upstream.stdout.strip(), "--", *paths])
+            if differing is not None and differing.returncode == 0:
+                local = set(differing.stdout.splitlines())
+                paths = [p for p in paths if p in local]
+        if paths:
             shown = ", ".join(paths[:5])
             if len(paths) > 5:
                 shown += f" (+{len(paths) - 5} more)"
@@ -4903,8 +4914,8 @@ def _runner_admits(sweep: _Sweep, key: str, runner: str, runner_model: str | Non
     in `_runner_preflight`, shared with the post-QA hook). What an outcome
     MEANS is decided here: a config problem a human must fix is asked once
     (stable qid, parked in awaiting-human); a transient one (binary missing,
-    daemon down, runner at capacity) skips this sweep with no event and no
-    attempts-ledger spend, so an outage can't walk the board into `degraded`.
+    daemon down, credentials unavailable, runner at capacity) skips this sweep
+    with no event and no attempts-ledger spend, so an outage can't walk the board into `degraded`.
     Never falls back to spawning under claude."""
     cfg, decisions, hook_errors = sweep.cfg, sweep.decisions, sweep.hook_errors
     outcome, reason = _runner_preflight(
@@ -4929,6 +4940,10 @@ def _runner_admits(sweep: _Sweep, key: str, runner: str, runner_model: str | Non
         return False
     if outcome == "daemon_unreachable":
         decisions[key]["outcome"] = "runner_daemon_unreachable"
+        sweep.runner_blockers[runner] = reason
+        return False
+    if outcome == "credential_unavailable":
+        decisions[key]["outcome"] = "runner_credential_unavailable"
         sweep.runner_blockers[runner] = reason
         return False
     if outcome == "model_unavailable":
@@ -5444,10 +5459,13 @@ def _make_default_runner_probe(cfg: Config) -> Callable[[str], dict]:
         # `probed.get("models") is None` branch in `_runner_preflight`, so a
         # credential-less/unreachable pi is TRANSIENT with no special-casing.
         from .providers import pi as pi_mod
-        models, reason = pi_mod.fetch_models(store.pi_agent_dir(cfg.home),
-                                             path=config_mod.runner_path(cfg))
+        agent_dir, path = store.pi_agent_dir(cfg.home), config_mod.runner_path(cfg)
+        models, reason = pi_mod.fetch_models(agent_dir, path=path)
+        credential_reason = (pi_mod.check_api_keys(agent_dir, path=path)
+                             if models is not None else None)
         return {"binary_ok": resolve_binary(cfg, "pi") is not None,
-                "models": models, "daemon_reason": reason}
+                "models": models, "daemon_reason": reason,
+                "credential_reason": credential_reason}
 
     def _probe(runner: str) -> dict:
         if runner == "pi":
@@ -5491,9 +5509,9 @@ def _runner_preflight(cfg: Config, runner: str, runner_model: str | None, active
     isn't claude before reaching here.
 
     Returns ``(outcome, reason)``, *outcome* one of "ok", "unregistered",
-    "disabled", "binary_missing", "daemon_unreachable", "model_unavailable" or
-    "capped", and *reason* a human-readable sentence for every non-"ok" outcome (``None``
-    for "ok"). Deliberately returns a GENERIC classification, never a `key`-
+    "disabled", "binary_missing", "daemon_unreachable", "credential_unavailable",
+    "model_unavailable" or "capped", and *reason* a human-readable sentence for
+    every non-"ok" outcome (``None`` for "ok"). Deliberately returns a GENERIC classification, never a `key`-
     specific qid or an `ops.ask` call -- what a given outcome MEANS (park the
     ticket in awaiting-human? silently retry next sweep?) is the CALLER's
     decision, and the two callers disagree on purpose: the main loop asks
@@ -5535,6 +5553,9 @@ def _runner_preflight(cfg: Config, runner: str, runner_model: str | None, active
     if probed.get("models") is None:
         return ("daemon_unreachable",
                 f"{runner!r} daemon unreachable: {probed.get('daemon_reason')}")
+    if probed.get("credential_reason"):
+        return ("credential_unavailable",
+                f"{runner!r} credentials unavailable: {probed['credential_reason']}")
     if not runner_model:
         verdict, vreason = "missing", "no runner_model configured"
     else:

@@ -177,3 +177,48 @@ def verdict_for_model(
     if model_name in names:
         return "ok", None
     return "missing", f"{model_name!r} not found among pi's configured models ({sorted(set(names))})"
+
+
+# A token helper may retry with backoff, so a real outage takes a while to fail.
+KEY_TIMEOUT_S = 90.0
+
+
+def check_api_keys(pi_agent_dir: Path | str, *, run: Callable | None = None,
+                   path: str | None = None) -> str | None:
+    """Run every ``"!<command>"`` apiKey in *pi_agent_dir*'s ``models.json`` the
+    way pi will at spawn time; return why one failed, or ``None``.
+
+    ``fetch_models`` can't catch this: ``pi --list-models`` never resolves
+    keys, so a dead token helper (e.g. a VPN-gated one, VPN down) still lists models and
+    the session dies on its first turn. Never raises.
+    """
+    import json
+    import os
+
+    try:
+        providers = json.loads((Path(pi_agent_dir) / "models.json").read_text(encoding="utf-8"))
+        providers = providers.get("providers") or {}
+    except (OSError, ValueError, AttributeError):
+        return None  # nothing readable to check; fetch_models judges the install
+    run = run or subprocess.run
+    env = dict(os.environ)
+    if path is not None:
+        env["PATH"] = path
+    for name, block in sorted(providers.items()):
+        key = block.get("apiKey") if isinstance(block, dict) else None
+        if not isinstance(key, str) or not key.startswith("!"):
+            continue
+        command = key[1:]
+        try:
+            proc = run(command, shell=True, capture_output=True, text=True,
+                       timeout=KEY_TIMEOUT_S, env=env)
+        except subprocess.TimeoutExpired:
+            return f"provider {name!r} apiKey command timed out after {KEY_TIMEOUT_S:.0f}s"
+        except OSError as e:
+            return f"provider {name!r} apiKey command failed: {type(e).__name__}: {e}"
+        if proc.returncode != 0 or not (proc.stdout or "").strip():
+            detail = (proc.stderr or "").strip()[-200:]
+            return (f"provider {name!r} apiKey command exited {proc.returncode}"
+                    + (" with no key" if proc.returncode == 0 else "")
+                    + (f": {detail}" if detail else ""))
+    return None
