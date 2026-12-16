@@ -94,6 +94,7 @@ _OVERRIDE_SAMPLES = {
     "ci_rerun_grace": 7,
     "file_hints": True,
     "language": "go",
+    "lint_command": "ruff check .",
     "post_qa_skill": "/polish",
     "post_qa_skill_runner": "pi",
     "post_qa_skill_runner_model": "m",

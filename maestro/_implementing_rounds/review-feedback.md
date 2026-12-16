@@ -35,6 +35,7 @@ internal jargon (a phase name, an AC-hash, a step id), and is idempotent per (co
    ```bash
    git -C <WT> add -A
    git -C <WT> commit -q -m "$KEY: <subject>"
+   # if the brief's env.lint_command is set, run it in <WT> first and fix until it passes
    git -C <WT> push -q -u origin "<PREFIX>$KEY"
    maestro handoff "$KEY" --summary "<what you did, what you addressed or declined, and why>"
    ```

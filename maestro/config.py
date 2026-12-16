@@ -207,6 +207,9 @@ class Config:
     # this window is trusted as the rerun's real, final outcome and routes to
     # `implementing`. Same precedence as `ci_auto_rerun`.
     ci_rerun_grace: int = 900
+    # T-314: shell command `pr_flow.open_pr`/`handoff` run in the worktree and refuse on
+    # failure. None runs nothing. Same precedence as `ci_auto_rerun`.
+    lint_command: str | None = None
     # T-126: lines changed (additions + deletions vs base) above which the
     # `implementing` skill stops before `gh pr create` (or before pushing
     # further commits to an already-open PR) and proposes a stack of smaller
@@ -1011,6 +1014,7 @@ KNOBS: tuple[Knob, ...] = (
     Knob("ci_auto_rerun", _bool, per_repo=True),
     Knob("ci_failure_excerpt", _bool, per_repo=True),
     Knob("ci_rerun_grace", _int, per_repo=True),
+    Knob("lint_command", _opt_str, per_repo=True),
     Knob("pr_split_threshold", _nonneg_int, per_repo=True),
     Knob("review_noise_authors", _string_list),
     Knob("review_noise_patterns", _review_noise_patterns),
@@ -1419,6 +1423,9 @@ worktree_timeout = 600           # `git worktree add`/adopt's own timeout (MTO-1
                                   # bridging the gap before GitHub's rollup reflects the
                                   # rerun -- past this window a still-failing poll is
                                   # trusted as the rerun's real outcome and routes.
+# lint_command = ".venv/bin/python -m ruff check maestro tests"  # T-314: `maestro open-pr` and
+                                  # `maestro handoff` refuse, printing its output, until it exits 0.
+                                  # Unset runs nothing. Per-[repos.<name>] override wins.
 # pr_split_threshold = 800        # T-126: lines changed (additions + deletions vs base) above
                                   # which `implementing` proposes a stack of smaller PRs
                                   # (`maestro ask`) instead of opening/growing one big one. 0
@@ -1769,6 +1776,8 @@ implementer = "claude_skill"
 # ci_failure_excerpt = true          # T-123: this repo's override of [maestro]
                                      # ci_failure_excerpt above -- unset inherits the
                                      # board-wide default.
+# lint_command = "ruff check ."      # T-314: this repo's override of [maestro] lint_command
+                                     # above -- unset inherits the board-wide default.
 # runner = "opencode"               # this repo's default runner -- a spec `runner:` line wins,
                                      # unset inherits [maestro] runner.
 # runner_model = "qwen3-coder:30b"   # ditto, for [maestro] runner_model (falls through

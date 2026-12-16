@@ -6,6 +6,7 @@ The drift policy rerouted a worktree that fell behind base. Sync as above, then:
   through `qa`. If the hand-off refuses, fix that per its error; `--force` does not override the
   QA gates.
   ```bash
+  # if the brief's env.lint_command is set, run it in <WT> first and fix until it passes
   git -C <WT> push -q -u origin "<PREFIX>$KEY"
   maestro handoff "$KEY" --summary "<what you did, what you addressed or declined, and why>"
   ```

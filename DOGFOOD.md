@@ -89,6 +89,21 @@ ls ~/.maestro/maestro-dev/worktrees/   # per-ticket worktrees (always under the 
   itself is gated by your review, by construction.
 - Start with `max_concurrency = 4`; raise it in `config.toml` once you trust the loop.
 
+## Lint before push
+
+Lint errors cost a full CI run plus another implementing round. Set these two keys in
+`~/.maestro/maestro-dev/config.toml` (a human step; reconcilers never edit the live config):
+
+```toml
+[maestro]
+prime = "python3 -m venv .venv && .venv/bin/pip install -q -e '.[dev,tui,web]'"
+lint_command = ".venv/bin/python -m ruff check maestro tests"
+```
+
+`maestro open-pr` and `maestro handoff` then refuse, printing the lint output, until the command
+exits 0. A missing tool is reported as such and points at `prime`. `[repos.<name>] lint_command`
+overrides the board-wide value; unset runs nothing.
+
 ## Multiple repos
 
 One `MAESTRO_HOME` can drive reconcilers across several repos: add a `[repos.<name>]` table
