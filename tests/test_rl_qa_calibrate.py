@@ -253,6 +253,30 @@ def test_a_hunk_that_breaks_no_test_is_skipped_and_counted(world):
     assert result["skipped"] == {"no-failing-test": 2}
 
 
+@pytest.mark.parametrize("mark", ["skip", "xfail"])
+def test_a_skipped_or_xfailed_test_does_not_make_a_fault(world, mark):
+    tests = ("import pytest\n\nimport calc\n\n\ndef test_always():\n    assert True\n\n\n"
+             f"@pytest.mark.{mark}\ndef test_unsound():\n    assert calc.double(2) == 5\n")
+    world.tasks("T-1", tests=tests)
+    source, task = world.source_and_task()
+
+    result = qa_calibrate.seed_task(source, task, 0)
+
+    assert result == {"status": "skipped", "skipped": {"no-failing-test": 2}}
+
+
+def test_a_skipped_test_beside_a_broken_one_is_kept(world):
+    tests = TESTS + '\n\n@pytest.mark.skip\ndef test_later():\n    assert False\n'
+    world.tasks("T-1", tests=tests)
+    source, task = world.source_and_task()
+
+    result = qa_calibrate.seed_task(source, task, 0)
+
+    assert result["status"] == "seeded"
+    [failing] = result["plan"]["removed"].values()
+    assert failing in (["test_double"], ["test_triple"])
+
+
 def test_a_hunk_that_breaks_the_import_is_skipped_and_counted(world):
     # The tests import a name only the dropped hunk defines, so reverting it breaks the import.
     after = RIGHT.replace("def triple", "def triple_x")
@@ -284,6 +308,29 @@ def test_each_case_starts_in_qa_with_nothing_revealing_the_fault(world, capsys):
             assert word not in blob
     assert all(not any(w in Path(s["home"]).name for w in ("faulty", "clean")) for s in sessions)
     assert "gh pr merge" in " ".join(sessions[0]["argv"])  # the real per-phase denylist
+
+
+def test_a_spec_naming_the_added_tests_does_not_reveal_the_removed_one(world, capsys):
+    [row] = world.tasks("T-1")
+    row["spec"] = ("# T-1: add calc\n\n## Notes\nSee `test_double` and test_triple.\n\n"
+                   "## Acceptance criteria\n"
+                   "- [ ] calc works (test: tests/test_1.py::test_double)\n")
+    world.manifest.write_text(json.dumps(row) + "\n")
+    world.calibrate(capsys)
+    faulty = next(e for e in world.ledger() if e["kind"] == "faulty")
+    [name] = next(iter(faulty["fault"]["removed_tests"].values()))
+
+    sessions = world.sessions()
+    assert len(sessions) == 2
+    assert sessions[0]["spec"] == sessions[1]["spec"]
+    for e in world.ledger():
+        home = Path(e["record"]["home"])
+        spec = store.spec_path(home, "T-1").read_text()
+        assert name not in spec and "(test:" not in spec
+        assert "- [ ] calc works" in spec
+        for f in home.rglob("*"):
+            if f.is_file() and ".git" not in f.parts:
+                assert name.encode() not in f.read_bytes(), f
 
 
 def test_the_clean_control_keeps_the_commit_and_the_faulty_case_loses_a_hunk(world, capsys):

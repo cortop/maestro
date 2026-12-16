@@ -16,6 +16,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree import ElementTree
 
 from .. import event_log, outcomes, replay, reward, store, testlang
 from .. import episode as step_episode
@@ -196,6 +197,18 @@ def apply_plan(files: dict[str, bytes | None], hunks: list[Hunk], plan: dict, *,
     return out
 
 
+def scrub_spec(spec: str, plan: dict) -> str:
+    """*spec* without its ``test:`` / ``check:`` annotations or any mention of the plan's
+    removed tests and deleted test files. Both cases of a task get the same text."""
+    out = re.sub(r"(?m)[ \t]*\((?:test|check):.*\)[ \t]*$", "", spec)
+    for path, names in plan["removed"].items():
+        if not plan["kept"].get(path):
+            out = out.replace(path, "the tests")
+        for name in names:
+            out = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "a test", out)
+    return out
+
+
 def _test_names(source: task_episode.Source, task: dict) -> dict[str, tuple[str, ...]]:
     """``path -> test names`` of the task's added test files."""
     return {path: tasks._added_names(source.repo, task["commit"], path, source.runner.profile)
@@ -212,17 +225,38 @@ def _write(wt: Path, files: dict[str, bytes | None]) -> None:
             target.write_bytes(content)
 
 
+def _junit_outcomes(report: Path) -> dict[str, str]:
+    """``name -> "pass" | "fail" | "skip"`` of the junit *report*, parameters merged.
+
+    Skipped covers xfail. Empty for a report that cannot be read.
+    """
+    try:
+        root = ElementTree.parse(report).getroot()
+    except (OSError, ElementTree.ParseError):
+        return {}
+    rank = {"pass": 0, "skip": 1, "fail": 2}
+    out: dict[str, str] = {}
+    for case in root.iter("testcase"):
+        name = case.get("name", "").split("[", 1)[0]
+        if any(case.find(tag) is not None for tag in ("failure", "error")):
+            got = "fail"
+        else:
+            got = "skip" if case.find("skipped") is not None else "pass"
+        out[name] = max(out.get(name, "pass"), got, key=rank.__getitem__)
+    return out
+
+
 def _outcomes(runner: validate.Runner, wt: Path, env: dict, path: str, names: tuple[str, ...],
               report: Path) -> dict[str, str]:
-    """``name -> "pass" | "fail" | "missing"`` for *names* of *path*; "missing" is a test
-    that was not collected or timed out."""
+    """``name -> "pass" | "fail" | "skip" | "missing"`` for *names* of *path*; "missing" is
+    a test that was not collected or timed out. Only a junit run can tell "skip"."""
     if (runner.profile.name == "python" and not runner.test_selector
             and "pytest" in runner.test_command):
         validate.execute(f"{runner.test_command} {shlex.quote(path)} "
                          f"--junitxml={shlex.quote(str(report))}", wt, env)
-        passed, failed = task_episode.outcome_names(report)
-        return {n: "pass" if n in passed else "fail" if n in failed else "missing"
-                for n in names}
+        found = _junit_outcomes(report)
+        report.unlink(missing_ok=True)  # a later run must not read this one's results
+        return {n: found.get(n, "missing") for n in names}
     select = testlang.selector_for(runner.profile, runner.test_selector)
     result = {}
     for name in names:
@@ -250,12 +284,17 @@ def _try_hunk(source: task_episode.Source, task: dict, files: dict, hunks: list[
     with tempfile.TemporaryDirectory(prefix="maestro-rl-qa-") as tmp:
         scratch = Path(tmp)
         with source.runner._worktree(scratch / "wt", task["commit"]) as wt:
+            # Only a test that passes on the unmodified commit can be broken by the hunk.
+            sound = {p: {n for n, o in r.items() if o == "pass"}
+                     for p, r in _run_all(source, wt, scratch, names).items()}
             _write(wt, apply_plan(files, hunks, {**plan, "removed": {}}, faulty=True))
             ran = _run_all(source, wt, scratch, names)
-            failing = {p: sorted(n for n, o in r.items() if o == "fail") for p, r in ran.items()}
+            failing = {p: sorted(n for n, o in r.items() if o == "fail" and n in sound.get(p, ()))
+                       for p, r in ran.items()}
             failing = {p: ns for p, ns in failing.items() if ns}
             if not failing:
-                if ran and not any(o != "missing" for r in ran.values() for o in r.values()):
+                were = [ran.get(p, {}).get(n, "missing") for p, ns in sound.items() for n in ns]
+                if were and all(o == "missing" for o in were):
                     raise _Skip("import-broken")
                 raise _Skip("no-failing-test")
             plan["removed"] = failing
@@ -264,7 +303,8 @@ def _try_hunk(source: task_episode.Source, task: dict, files: dict, hunks: list[
             _write(wt, apply_plan(files, hunks, plan, faulty=True))
             after = _run_all(source, wt, scratch,
                              {p: tuple(plan["kept"].get(p, ns)) for p, ns in names.items()})
-            if any(o != "pass" for r in after.values() for o in r.values()):
+            if any(o in ("fail", "missing") or (o != "pass" and n in sound.get(p, ()))
+                   for p, r in after.items() for n, o in r.items()):
                 raise _Skip("remaining-red")
     return plan
 
@@ -360,7 +400,8 @@ def run_case(source: task_episode.Source, task: dict, plan: dict, kind: str, out
               (E.PHASE_CHANGED, {"phase": Phase.IMPLEMENTING.value, "reason": "worktree ready"}),
               (E.PR_OPENED, pr),
               (E.PHASE_CHANGED, {"phase": Phase.QA.value, "reason": "fresh round done"}))
-    home_cfg = task_episode._build_home(source, task, out, events=events, prepare=commit)
+    shown = {**task, "spec": scrub_spec(task["spec"], plan)}
+    home_cfg = task_episode._build_home(source, shown, out, events=events, prepare=commit)
     skills = task_episode._overlay_skills(source.repo, store.worktree_path(out, key))
     env_overlay = step_episode.session_env(source.cfg, home_cfg, out)
     (out / "stubs" / "pr-created").touch()
